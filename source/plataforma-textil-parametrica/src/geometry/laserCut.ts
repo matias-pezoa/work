@@ -78,6 +78,7 @@ import {
   hingeLatticeKind,
   hingeRowElement,
   meanderElement,
+  moduleBounds,
   moduleShapes,
   placeShapes,
   rotateShapes,
@@ -305,6 +306,13 @@ export interface LaserParams {
    * false = el modulo se achica hasta volver a entrar en su lugar.
    */
   moduleBoolean: boolean
+  /**
+   * Mantener la proporcion del dibujo: se escala igual en ancho y alto
+   * (`moduleWMm` = lado de la celda de dibujo; `moduleHMm` no se usa) y la
+   * grilla se ajusta a la caja real del modulo. false = el dibujo se estira
+   * a `moduleWMm` x `moduleHMm`.
+   */
+  moduleProportional: boolean
   moduleSizeFar: number
   moduleSizeNear: number
   moduleRotationDeg: number
@@ -411,6 +419,7 @@ export const DEFAULT_LASER: LaserParams = {
   moduleStagger: 0.5,
   moduleGapMm: 3,
   moduleBoolean: false,
+  moduleProportional: false,
   moduleSizeFar: 0.4,
   moduleSizeNear: 1,
   moduleRotationDeg: 0,
@@ -2135,9 +2144,20 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   // o separacion menor = mas modulos en la pieza).
   const gap = Math.max(p.moduleGapMm, ctx.bridge)
   const req = gap + ctx.kerf
+  // proporcional: el dibujo se escala IGUAL en ambos ejes (lado de la celda
+  // de dibujo = moduleWMm) y la grilla se ajusta a su caja real, asi la
+  // separacion vale en las dos direcciones sin deformar la geometria.
+  const mb = moduleBounds(p.module)
+  if (!mb) return
+  const S = Math.max(p.moduleWMm, MIN_FEATURE_MM)
+  const prop = p.moduleProportional
+  const center: Vec2 = prop ? [(mb.minX + mb.maxX) / 2, (mb.minZ + mb.maxZ) / 2] : [0, 0]
   const lattice: Lattice = {
-    w: Math.max(p.moduleWMm, MIN_FEATURE_MM) + req,
-    h: Math.max(p.moduleHMm, MIN_FEATURE_MM) + req,
+    w: (prop ? Math.max(S * (mb.maxX - mb.minX), MIN_FEATURE_MM) : S) + req,
+    h:
+      (prop
+        ? Math.max(S * (mb.maxZ - mb.minZ), MIN_FEATURE_MM)
+        : Math.max(p.moduleHMm, MIN_FEATURE_MM)) + req,
     stagger: clamp(p.moduleStagger, 0, 1),
   }
   // solapes (p. ej. al girar): recorte booleano contra lo ya colocado, o
@@ -2151,14 +2171,20 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
     if (t === null) return
     // hasta 2x: mas grande que su lugar solapa con el vecino (booleano o se achica).
     const k = clamp(lerp(p.moduleSizeFar, p.moduleSizeNear, t), 0, 2)
-    const sx = (pl.cellW - req) * k
-    const sz = (pl.cellH - req) * k
+    const sx = prop ? S * k : (pl.cellW - req) * k
+    const sz = prop ? S * k : (pl.cellH - req) * k
     if (Math.max(sx, sz) < MIN_FEATURE_MM) {
       ctx.stats.skippedBySize++
       return
     }
     let local = moduleShapes(p.module, sx, sz)
     if (local.length === 0) return
+    // proporcional: centrado en su caja real, que es lo que ocupa en la grilla.
+    if (prop)
+      local = local.map((s) => ({
+        ...s,
+        points: s.points.map(([x, z]): Vec2 => [x - center[0] * sx, z - center[1] * sz]),
+      }))
     local = flipShapes(local, p.cellFlip, pl.i, pl.j)
     local = rotateShapes(
       local,

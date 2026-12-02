@@ -20,8 +20,11 @@ interface ModuleEditorProps {
   /** Tamano del modulo (mm): da la proporcion de la celda de dibujo. */
   cellW: number
   cellH: number
-  /** Separacion real entre modulos (mm, con puente y kerf): ubica a los vecinos. */
-  gapMm: number
+  /**
+   * Paso real de la grilla (x, z) en unidades de la celda de dibujo: a esa
+   * distancia se dibujan los vecinos (incluye separacion, puente y kerf).
+   */
+  pitch: readonly [number, number]
   stagger: number
   onChange: (module: LaserModule) => void
   /** Reemplaza el modulo por el elemento de la bisagra kerf actual. */
@@ -37,7 +40,7 @@ export function ModuleEditor({
   module,
   cellW,
   cellH,
-  gapMm,
+  pitch,
   stagger,
   onChange,
   onFromHinge,
@@ -136,8 +139,7 @@ export function ModuleEditor({
 
   // vecinos a un paso de distancia: el modulo mas la separacion (en
   // unidades del modulo), misma fila a +-1, filas de arriba/abajo con desfase.
-  const px = (cellW + gapMm) / Math.max(cellW, 1e-9)
-  const pz = (cellH + gapMm) / Math.max(cellH, 1e-9)
+  const [px, pz] = pitch
   const neighbors: Vec2[] = [
     [-px, 0],
     [px, 0],
@@ -149,8 +151,8 @@ export function ModuleEditor({
   const ghostD = neighbors.flatMap(([dx, dz]) => paths.map((s) => d(s, dx, dz))).join('')
 
   // se ve el borde de los vecinos: la separacion mas una franja de PEEK.
-  const vbX = -(px - 0.5 + PEEK) * aw
-  const vbY = -(pz - 0.5 + PEEK) * ah
+  const vbX = -(Math.max(px, 1) - 0.5 + PEEK) * aw
+  const vbY = -(Math.max(pz, 1) - 0.5 + PEEK) * ah
   const handle = 0.022
 
   const onImport = async (file: File | undefined) => {

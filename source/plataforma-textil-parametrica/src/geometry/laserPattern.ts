@@ -685,6 +685,28 @@ export function moduleShapes(module: LaserModule, sx: number, sz: number): Shape
     }))
 }
 
+/**
+ * Caja del dibujo del modulo, en unidades normalizadas de la celda (un
+ * tripode no llena la celda: su ancho/alto real es menor a 1). Null si el
+ * modulo no tiene trazos validos.
+ */
+export function moduleBounds(module: LaserModule): Bounds2D | null {
+  let minX = Infinity
+  let maxX = -Infinity
+  let minZ = Infinity
+  let maxZ = -Infinity
+  for (const p of module.paths) {
+    if (p.points.length < (p.closed ? 3 : 2)) continue
+    for (const [u, v] of p.points) {
+      minX = Math.min(minX, u)
+      maxX = Math.max(maxX, u)
+      minZ = Math.min(minZ, v)
+      maxZ = Math.max(maxZ, v)
+    }
+  }
+  return minX <= maxX ? { minX, maxX, minZ, maxZ } : null
+}
+
 // ------------------------------------------------------- control de puente
 
 interface Seg {

@@ -470,7 +470,17 @@ atractores/campo de ninguno de los dos modos.
   (`moduleWMm`/`moduleHMm`, ex "celda") y la separacion (`moduleGapMm`, def.
   3 = puente, 0–40 mm). La grilla SE ABRE: paso = tamano + max(separacion,
   puente) + kerf (decision del usuario: modulos mas chicos = mas modulos).
-  "Tamano lejos/cerca" va de 0 a 2x el modulo. Solapes (girado o > 1x):
+  "Tamano lejos/cerca" va de 0 a 2x el modulo.
+  PROPORCION (`moduleProportional`, casilla "Mantener proporcion del modulo",
+  apagada por defecto): el dibujo se escala IGUAL en ambos ejes
+  (`moduleWMm` = lado de la celda de dibujo, el panel lo muestra como
+  "Modulo: tamano" y oculta el alto) y se centra en su caja real
+  (`moduleBounds`, laserPattern.ts); la grilla = caja real + separacion,
+  asi un modulo angosto no deja columnas vacias. Sin la casilla el dibujo
+  se estira a ancho x alto (comportamiento anterior). El panel calcula el
+  paso (`modulePitch`) con la misma formula y se lo pasa al ModuleEditor
+  (prop `pitch`, en unidades de la celda de dibujo).
+  Solapes (girado o > 1x):
   - sin `moduleBoolean`: el modulo se achica hasta que su extension vuelve
     a entrar en su lugar (la separacion se cumple igual);
   - con `moduleBoolean` (casilla "Recortar solapes"): resta booleana contra

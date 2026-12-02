@@ -43,6 +43,7 @@ import {
   hingeRowElement,
   LAYOUT_LABELS,
   meanderElement,
+  moduleBounds,
   SYMMETRY_LABELS,
   trianglesElement,
   type CellFlip,
@@ -196,6 +197,19 @@ export function LaserPanel({
         : `corte-laser-${family}`
   // el generador nunca deja un corte a menos del puente (+ medio kerf) del borde.
   const marginFloorMm = result.bridgeMm + Math.max(0, laser.kerfMm) / 2
+  // paso de la grilla de modulos, en unidades de la celda de dibujo (mismo
+  // calculo que buildModule): el editor dibuja a los vecinos a esa distancia.
+  const moduleReq = Math.max(laser.moduleGapMm, result.bridgeMm) + laser.kerfMm
+  const moduleBox = moduleBounds(laser.module)
+  const moduleW = Math.max(laser.moduleWMm, 1)
+  const moduleH = Math.max(laser.moduleHMm, 1)
+  const modulePitch: [number, number] =
+    laser.moduleProportional && moduleBox
+      ? [
+          moduleBox.maxX - moduleBox.minX + moduleReq / moduleW,
+          moduleBox.maxZ - moduleBox.minZ + moduleReq / moduleW,
+        ]
+      : [(moduleW + moduleReq) / moduleW, (moduleH + moduleReq) / moduleH]
   // la probeta se nombra con el apellido: sin el no se exporta.
   const named = !specimen || who !== ''
   // mientras se recalcula no se exporta: saldria el diseno anterior.
@@ -360,15 +374,30 @@ export function LaserPanel({
           <ModuleEditor
             module={laser.module}
             cellW={laser.moduleWMm}
-            cellH={laser.moduleHMm}
-            gapMm={Math.max(laser.moduleGapMm, result.bridgeMm) + laser.kerfMm}
+            cellH={laser.moduleProportional ? laser.moduleWMm : laser.moduleHMm}
+            pitch={modulePitch}
             stagger={laser.moduleStagger}
             onChange={(m) => setOption('module', m)}
             onFromHinge={() => setOption('module', hingeAsModule(laser))}
           />
         )}
 
-        {FAMILY_UI_PARAMS[family].map(slider)}
+        {family === 'module' && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={laser.moduleProportional}
+              onChange={() => setOption('moduleProportional', !laser.moduleProportional)}
+            />
+            Mantener proporcion del modulo
+          </label>
+        )}
+        {(family === 'module' && laser.moduleProportional
+          ? FAMILY_UI_PARAMS.module
+              .filter((p) => p.key !== 'moduleHMm')
+              .map((p) => (p.key === 'moduleWMm' ? { ...p, label: 'Modulo: tamano' } : p))
+          : FAMILY_UI_PARAMS[family]
+        ).map(slider)}
         {family === 'module' && (
           <>
             <label className="check">

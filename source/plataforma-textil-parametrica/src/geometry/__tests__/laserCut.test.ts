@@ -399,3 +399,78 @@ describe('modulo: separacion entre modulos', () => {
     expect(best).toBeGreaterThanOrEqual(gap + DEFAULT_LASER.kerfMm - 1e-3)
   })
 })
+
+describe('modulo: mantener proporcion', () => {
+  const square = {
+    paths: [
+      {
+        points: [
+          [-0.5, -0.5],
+          [0.5, -0.5],
+          [0.5, 0.5],
+          [-0.5, 0.5],
+        ] as Vec2[],
+        closed: true,
+      },
+    ],
+  }
+  const params = (extra: Partial<LaserParams>): LaserParams => ({
+    ...DEFAULT_LASER,
+    family: 'module',
+    module: square,
+    moduleWMm: 20,
+    moduleHMm: 8,
+    moduleStagger: 0,
+    moduleSizeFar: 1,
+    moduleSizeNear: 1,
+    moduleGapMm: 5,
+    alignToField: false,
+    distribution: 'full',
+    edgeMarginMm: 5,
+    kerfCompensation: false,
+    ...extra,
+  })
+  const att = [createAttractor(new THREE.Vector3(0, 0, 0), { radius: 30 })]
+  const sizes = (r: ReturnType<typeof buildLaserCut>) =>
+    r.paths
+      .filter((p) => p.layer === 'calado')
+      .map((p) => {
+        const xs = p.points.map(([x]) => x)
+        const zs = p.points.map(([, z]) => z)
+        return [Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)]
+      })
+
+  it('sin proporcion: el cuadrado se estira a 20 x 8', () => {
+    const [w, h] = sizes(buildLaserCut(att, params({})))[0]
+    expect(w).toBeCloseTo(20, 6)
+    expect(h).toBeCloseTo(8, 6)
+  })
+
+  it('con proporcion: el cuadrado sigue cuadrado (20 x 20) y el alto pedido no se usa', () => {
+    const r = buildLaserCut(att, params({ moduleProportional: true }))
+    for (const [w, h] of sizes(r)) expect(w).toBeCloseTo(h, 6)
+    expect(sizes(r)[0][0]).toBeCloseTo(20, 6)
+    expect(minInteriorGap(r.paths)).toBeGreaterThanOrEqual(5 - 1e-6)
+  })
+
+  it('con proporcion, la grilla se ajusta a la caja real: un modulo angosto deja la separacion en ambos ejes', () => {
+    const slim = {
+      paths: [
+        {
+          points: [
+            [-0.1, -0.5],
+            [0.1, -0.5],
+            [0.1, 0.5],
+            [-0.1, 0.5],
+          ] as Vec2[],
+          closed: true,
+        },
+      ],
+    }
+    const r = buildLaserCut(att, params({ module: slim, moduleProportional: true }))
+    const [w, h] = sizes(r)[0]
+    expect(w / h).toBeCloseTo(0.2, 6)
+    // entre columnas queda la separacion, no el ancho de la celda de dibujo.
+    expect(minInteriorGap(r.paths)).toBeCloseTo(5 + DEFAULT_LASER.kerfMm, 3)
+  })
+})
