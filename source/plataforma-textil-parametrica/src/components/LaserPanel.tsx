@@ -511,7 +511,7 @@ export function LaserPanel({
                 </label>
                 <p className="hint">
                   {laser.moduleAnchor
-                    ? 'En el punto atractor queda un modulo derecho y todas las filas crecen desde el (con varios puntos, desde el primero de la lista); el giro por el campo entra de a poco hasta el radio del punto. Las lineas atractoras no anclan.'
+                    ? 'En el punto atractor queda un modulo derecho y todas las filas crecen desde el (con varios puntos, desde el primero de la lista); al orientar por atractores, los modulos apuntan hacia el punto. Las lineas atractoras no anclan.'
                     : 'Apagado: las filas crecen desde el centro de la pieza.'}
                 </p>
               </>
@@ -528,6 +528,12 @@ export function LaserPanel({
               )
           : FAMILY_UI_PARAMS[family]
         ).map(slider)}
+        {family === 'module' && (
+          <p className="hint">
+            Separacion horizontal y vertical: de -40 a 40 mm. Los valores negativos
+            intercalan los modulos; puedes escribirlos directamente en el valor numerico.
+          </p>
+        )}
         {family === 'module' && !laser.moduleAdaptive && (
           <>
             <label className="check">

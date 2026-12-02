@@ -358,3 +358,164 @@ describe('separacion independiente de modulos', () => {
     })
   }
 })
+
+describe('centro del modulo anclado', () => {
+  for (const adaptive of [false, true]) {
+    it(
+      'centra el dibujo en el atractor e ignora el desplazamiento de grilla: ' + adaptive,
+      () => {
+        const att = [
+          createAttractor(new THREE.Vector3(0.37, 0, 0.23), {
+            radius: 14,
+            strength: 1,
+            falloff: 'linear',
+          }),
+        ]
+        const p = params({
+          family: 'module',
+          distribution: 'uniform',
+          moduleAdaptive: adaptive,
+          moduleAnchor: true,
+          moduleProportional: false,
+          moduleSizeFar: 1,
+          moduleSizeNear: 1,
+          kerfCompensation: false,
+          moduleStagger: 0,
+          module: {
+            paths: [
+              {
+                points: [
+                  [0.1, 0.1],
+                  [0.4, 0.1],
+                  [0.4, 0.4],
+                  [0.1, 0.4],
+                ],
+                closed: true,
+              },
+            ],
+          },
+        })
+        const result = buildLaserCut(att, p)
+        const shifted = buildLaserCut(att, { ...p, gridOffsetXMm: 7, gridOffsetYMm: -5 })
+        expect(shifted.paths).toEqual(result.paths)
+        expect(
+          result.paths.some((path) => {
+            if (path.layer === 'contorno') return false
+            const xs = path.points.map((q) => q[0]),
+              ys = path.points.map((q) => q[1])
+            return (
+              Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 3.7) < 1e-5 &&
+              Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - 2.3) < 1e-5
+            )
+          }),
+        ).toBe(true)
+      },
+    )
+  }
+})
+
+describe('separacion negativa', () => {
+  for (const adaptive of [false, true]) {
+    it('admite intercalar modulos sin achicar sus trazos: ' + adaptive, () => {
+      const p = params({
+        family: 'module',
+        distribution: 'uniform',
+        moduleAdaptive: adaptive,
+        moduleSeparateGaps: true,
+        moduleGapMm: 0,
+        moduleGapYMm: 0,
+        moduleSizeNear: 1,
+        moduleSizeFar: 1,
+        moduleStagger: 0.5,
+        kerfCompensation: false,
+        moduleProportional: false,
+        module: {
+          paths: [
+            {
+              points: [
+                [-0.4, -0.4],
+                [0.4, 0.4],
+              ],
+              closed: false,
+            },
+          ],
+        },
+      })
+      const baseline = buildLaserCut([], p)
+      const r = buildLaserCut([], { ...p, moduleGapMm: -2, moduleGapYMm: -2 })
+      const cuts = r.paths.filter((q) => q.layer === 'corte')
+      expect(cuts.length).toBeGreaterThan(0)
+      expect(r.paths).not.toEqual(baseline.paths)
+      for (const cut of cuts) {
+        const a = cut.points[0],
+          b = cut.points[cut.points.length - 1]
+        expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeCloseTo(
+          Math.hypot(13 * 0.8, 11 * 0.8),
+          4,
+        )
+      }
+    })
+  }
+})
+
+describe('orientacion desde el atractor visible', () => {
+  for (const mode of ['fixed', 'adaptive', 'warped']) {
+    it('apunta al atractor con grilla ' + mode, () => {
+      const att = [
+        createAttractor(new THREE.Vector3(-2.3, 0, 1.1), {
+          radius: 100,
+          strength: 1,
+          falloff: 'linear',
+        }),
+      ]
+      const outer: Vec2[] = Array.from({ length: 64 }, (_, i) => [
+        100 * Math.cos((i * Math.PI) / 32),
+        80 * Math.sin((i * Math.PI) / 32),
+      ])
+      const r = buildLaserCut(
+        att,
+        params({
+          family: 'module',
+          distribution: 'uniform',
+          moduleAnchor: true,
+          alignToField: true,
+          moduleAdaptive: mode === 'adaptive',
+          gridFitContour: mode === 'warped',
+          moduleProportional: false,
+          moduleSizeNear: 1,
+          moduleSizeFar: 1,
+          kerfCompensation: false,
+          module: {
+            paths: [
+              {
+                points: [
+                  [-0.1, 0],
+                  [0.1, 0],
+                ],
+                closed: false,
+              },
+            ],
+          },
+        }),
+        { boundary: { outer, holes: [] } },
+      )
+      let checked = 0
+      for (const path of r.paths.filter((p) => p.layer === 'corte')) {
+        const a = path.points[0],
+          b = path.points[path.points.length - 1]
+        const mx = (a[0] + b[0]) / 2,
+          my = (a[1] + b[1]) / 2
+        const dx = -23 - mx,
+          dy = 11 - my
+        if (Math.hypot(dx, dy) < 5) continue
+        const vx = b[0] - a[0],
+          vy = b[1] - a[1]
+        const error =
+          Math.abs(vx * dy - vy * dx) / (Math.hypot(vx, vy) * Math.hypot(dx, dy))
+        expect(error).toBeLessThan(0.04)
+        checked++
+      }
+      expect(checked).toBeGreaterThan(5)
+    })
+  }
+})

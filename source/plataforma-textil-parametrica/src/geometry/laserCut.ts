@@ -762,7 +762,7 @@ export const FAMILY_UI_PARAMS: Record<LaserFamily, readonly LaserParam[]> = {
     {
       key: 'moduleGapMm',
       label: 'Separacion horizontal',
-      min: 0,
+      min: -40,
       max: 40,
       step: 0.5,
       default: 3,
@@ -771,7 +771,7 @@ export const FAMILY_UI_PARAMS: Record<LaserFamily, readonly LaserParam[]> = {
     {
       key: 'moduleGapYMm',
       label: 'Separacion vertical',
-      min: 0,
+      min: -40,
       max: 40,
       step: 0.5,
       default: 3,
@@ -1597,7 +1597,10 @@ function layoutOptions(ctx: Ctx): LayoutOptions {
     layout: p.layout,
     center:
       p.layout === 'grid'
-        ? [center[0] + (p.gridOffsetXMm ?? 0), center[1] + (p.gridOffsetYMm ?? 0)]
+        ? [
+            center[0] + (anchor ? 0 : (p.gridOffsetXMm ?? 0)),
+            center[1] + (anchor ? 0 : (p.gridOffsetYMm ?? 0)),
+          ]
         : center,
     rotationDeg: p.rotationDeg,
     radialStartMm: p.radialStartMm,
@@ -1620,7 +1623,35 @@ function forEachElement(
     ctx.params.layout === 'grid' && ctx.params.gridFitContour
       ? createContourWarp(ctx.sheet.outer)
       : null
-  forEachPlacement(bounds, lattice, layoutOptions(ctx), (source) => {
+  const options = layoutOptions(ctx)
+  if (
+    warp &&
+    ctx.params.family === 'module' &&
+    ctx.params.moduleAnchor &&
+    ctx.attractors.some((a) => a.kind === 'point')
+  ) {
+    // Find the source grid origin whose deformed position is the attractor.
+    const target = options.center
+    let [x, y] = target
+    for (let step = 0; step < 30; step++) {
+      const p = warp(x, y),
+        dx = warp(x + 0.01, y),
+        dy = warp(x, y + 0.01)
+      const ex = target[0] - p[0],
+        ey = target[1] - p[1]
+      if (Math.hypot(ex, ey) < 1e-6) break
+      const a = (dx[0] - p[0]) / 0.01,
+        b = (dy[0] - p[0]) / 0.01
+      const c = (dx[1] - p[1]) / 0.01,
+        d = (dy[1] - p[1]) / 0.01
+      const det = a * d - b * c
+      if (Math.abs(det) < 1e-9) break
+      x = clamp(x + (ex * d - b * ey) / det, bounds.minX, bounds.maxX)
+      y = clamp(y + (a * ey - ex * c) / det, bounds.minZ, bounds.maxZ)
+    }
+    options.center = [x, y]
+  }
+  forEachPlacement(bounds, lattice, options, (source) => {
     if (ctx.out.length >= MAX_ELEMENTS) return false
     let pl = source
     if (warp) {
@@ -1653,7 +1684,23 @@ function forEachElement(
 
 /** Angulo local (respecto del marco del lugar) que apunta segun el campo. */
 function fieldAngleLocal(ctx: Ctx, pl: Placement, f: FieldAt): number {
-  return ctx.params.alignToField && f.dir ? Math.atan2(f.dir[1], f.dir[0]) - pl.angle : 0
+  if (!ctx.params.alignToField || !f.dir) return 0
+  if (!pl.warped) return Math.atan2(f.dir[1], f.dir[0]) - pl.angle
+  // Transform the visible field direction back into the undeformed module.
+  // Subtracting only the tangent angle misses shear and unequal axis scaling.
+  const o = pl.map(0, 0),
+    x = pl.map(0.01, 0),
+    y = pl.map(0, 0.01)
+  const a = x[0] - o[0],
+    b = y[0] - o[0]
+  const c = x[1] - o[1],
+    d = y[1] - o[1]
+  const det = a * d - b * c
+  if (Math.abs(det) < 1e-12) return 0
+  return Math.atan2(
+    (a * f.dir[1] - c * f.dir[0]) / det,
+    (d * f.dir[0] - b * f.dir[1]) / det,
+  )
 }
 
 /**
@@ -2241,9 +2288,10 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   // el kerf se suma porque el haz quema kerf/2 a cada lado. La grilla se
   // ABRE con ella: paso = tamano del modulo + separacion (modulos mas chicos
   // o separacion menor = mas modulos en la pieza).
-  const gap = Math.max(p.moduleGapMm, ctx.bridge)
+  const gap = p.moduleGapMm < 0 ? p.moduleGapMm : Math.max(p.moduleGapMm, ctx.bridge)
   const reqX = gap + ctx.kerf
-  const gapY = Math.max(p.moduleSeparateGaps ? p.moduleGapYMm : p.moduleGapMm, ctx.bridge)
+  const wantedY = p.moduleSeparateGaps ? p.moduleGapYMm : p.moduleGapMm
+  const gapY = wantedY < 0 ? wantedY : Math.max(wantedY, ctx.bridge)
   const reqY = gapY + ctx.kerf
   // proporcional: el dibujo se escala IGUAL en ambos ejes (lado de la celda
   // de dibujo = moduleWMm) y la grilla se ajusta a su caja real, asi la
@@ -2252,13 +2300,16 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   if (!mb) return
   const S = Math.max(p.moduleWMm, MIN_FEATURE_MM)
   const prop = p.moduleProportional
-  const center: Vec2 = prop ? [(mb.minX + mb.maxX) / 2, (mb.minZ + mb.maxZ) / 2] : [0, 0]
+  const center: Vec2 =
+    prop || p.moduleAnchor ? [(mb.minX + mb.maxX) / 2, (mb.minZ + mb.maxZ) / 2] : [0, 0]
   const lattice: Lattice = {
-    w: (prop ? Math.max(S * (mb.maxX - mb.minX), MIN_FEATURE_MM) : S) + reqX,
-    h:
+    w: Math.max(1, (prop ? Math.max(S * (mb.maxX - mb.minX), MIN_FEATURE_MM) : S) + reqX),
+    h: Math.max(
+      1,
       (prop
         ? Math.max(S * (mb.maxZ - mb.minZ), MIN_FEATURE_MM)
         : Math.max(p.moduleHMm, MIN_FEATURE_MM)) + reqY,
+    ),
     stagger: clamp(p.moduleStagger, 0, 1),
   }
   // hasta 2x: mas grande que su lugar solapa con el vecino (booleano o se achica).
@@ -2279,7 +2330,7 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
     let local = moduleShapes(p.module, sx, sz)
     if (local.length === 0) return null
     // proporcional: centrado en su caja real, que es lo que ocupa en la grilla.
-    if (prop)
+    if (prop || p.moduleAnchor)
       local = local.map((s) => ({
         ...s,
         points: s.points.map(([x, z]): Vec2 => [x - center[0] * sx, z - center[1] * sz]),
@@ -2322,13 +2373,13 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
       reqX,
       reqY,
       minExtent,
-      (t, i, j, pl, f, turn) =>
+      (t, i, j, pl, f) =>
         shapeAt(
           baseW * sizeAt(t),
           baseH * sizeAt(t),
           i,
           j,
-          p.moduleRotationDeg * DEG2RAD + turn * fieldAngleLocal(ctx, pl, f),
+          p.moduleRotationDeg * DEG2RAD + fieldAngleLocal(ctx, pl, f),
         ),
       anchors,
     )
@@ -2338,7 +2389,7 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   // solapes (p. ej. al girar): recorte booleano contra lo ya colocado, o
   // achicar el modulo hasta que vuelva a entrar en su lugar.
   const overlap = p.moduleBoolean
-    ? createOverlapClipper(Math.min(gap, gapY), ctx.kerf)
+    ? createOverlapClipper(Math.max(ctx.bridge, Math.min(gap, gapY)), ctx.kerf)
     : null
   const adjust = overlap
     ? (designed: Shape[]) => overlap.clip(designed, MIN_FEATURE_MM)
@@ -2347,26 +2398,12 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
     const t = cutWeight(ctx, f.value)
     if (t === null) return
     const k = sizeAt(t)
-    const anchor = p.moduleAnchor
-      ? ctx.attractors.find((a) => a.kind === 'point')
-      : undefined
-    const u = anchor
-      ? clamp(
-          Math.hypot(
-            pl.x - threeToMm(anchor.position.x),
-            pl.z - threeToMm(anchor.position.z),
-          ) / Math.max(threeToMm(anchor.radius), 1e-6),
-          0,
-          1,
-        )
-      : 1
-    const turn = u * u * (3 - 2 * u)
     let local = shapeAt(
-      prop ? S * k : (pl.cellW - reqX) * k,
-      prop ? S * k : (pl.cellH - reqY) * k,
+      S * k,
+      (prop ? S : Math.max(p.moduleHMm, MIN_FEATURE_MM)) * k,
       pl.i,
       pl.j,
-      p.moduleRotationDeg * DEG2RAD + turn * fieldAngleLocal(ctx, pl, f),
+      p.moduleRotationDeg * DEG2RAD + fieldAngleLocal(ctx, pl, f),
     )
     if (!local) return
     if (overlap) {
@@ -2385,8 +2422,8 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
       }
     const fit = Math.min(
       1,
-      hx > 0 ? (pl.cellW - reqX) / (2 * hx) : 1,
-      hz > 0 ? (pl.cellH - reqY) / (2 * hz) : 1,
+      gap >= 0 && hx > 0 ? (pl.cellW - reqX) / (2 * hx) : 1,
+      gapY >= 0 && hz > 0 ? (pl.cellH - reqY) / (2 * hz) : 1,
     )
     if (fit < 1) {
       if (Math.max(hx, hz) * 2 * fit < MIN_FEATURE_MM) {
@@ -2450,8 +2487,8 @@ function packModulesAdaptive(
   const sb = polygonBounds(ctx.sheet.outer)
   const anchor = anchors[0]
   const origin = {
-    x: (anchor?.x ?? ctx.center[0]) + (ctx.params.gridOffsetXMm ?? 0),
-    z: (anchor?.z ?? ctx.center[1]) + (ctx.params.gridOffsetYMm ?? 0),
+    x: (anchor?.x ?? ctx.center[0]) + (anchor ? 0 : (ctx.params.gridOffsetXMm ?? 0)),
+    z: (anchor?.z ?? ctx.center[1]) + (anchor ? 0 : (ctx.params.gridOffsetYMm ?? 0)),
   }
   // giro por el campo: 0 en el ancla (modulo derecho), completo al llegar a su radio.
   const turnAt = (x: number, z: number) => {
@@ -2535,8 +2572,8 @@ function packModulesAdaptive(
         }
         const x = dir > 0 ? edge - m.box.minX : edge - m.box.maxX
         items.push({ x, z: zc, i, j, ...m })
-        if (dir > 0) right = x + m.box.maxX
-        else left = x + m.box.minX
+        if (dir > 0) right = Math.max(right + 1, x + m.box.maxX)
+        else left = Math.min(left - 1, x + m.box.minX)
         guess = m.box.maxX - m.box.minX
       }
     }
@@ -2552,13 +2589,13 @@ function packModulesAdaptive(
   const nextRow = (row: Item[], zc: number, j: number, dir: 1 | -1) => {
     const reach = dir > 0 ? bottom(row) : top(row)
     let own = dir > 0 ? top(row) : bottom(row)
-    let z = zc + dir * (reach + reqY + own)
+    let z = zc + dir * Math.max(1, reach + reqY + own)
     let next = layoutRow(z, j)
     for (let k = 0; k < 6 && next.length; k++) {
       const real = dir > 0 ? top(next) : bottom(next)
       if (real <= own + 1e-6) break
       own = real
-      z = zc + dir * (reach + reqY + own)
+      z = zc + dir * Math.max(1, reach + reqY + own)
       next = layoutRow(z, j)
     }
     return { row: next, z }
@@ -2573,7 +2610,7 @@ function packModulesAdaptive(
     for (let j = dir, n = 0; n < MAX_ADAPTIVE_STEPS; j += dir, n++) {
       const next = nextRow(row.length ? row : [], zc, j, dir)
       // fila vacia (el campo no corta en toda la fila): avanza un modulo minimo.
-      zc = next.row.length ? next.z : zc + dir * (minExtent + reqY)
+      zc = next.row.length ? next.z : zc + dir * Math.max(1, minExtent + reqY)
       if (dir > 0 ? zc - top(next.row) > sb.maxZ : zc + bottom(next.row) < sb.minZ) break
       rows.push(next.row)
       row = next.row
@@ -2600,7 +2637,7 @@ function packModulesAdaptive(
       ],
       closed: true,
     }
-    if (!boxes.fits([box])) continue
+    if (reqX >= 0 && reqY >= 0 && !boxes.fits([box])) continue
     if (emitElement(ctx, guard, placementAt(it.x, it.z, it.i, it.j), it.local))
       boxes.add([box])
   }
