@@ -292,6 +292,20 @@ src/
   tope de 8000 px por lado, engrosa el trazo a >= 1,5 px (0,1 mm no se
   veria), pasa todo stroke/fill al color de tinta y RELLENA el grupo
   `calado` (se leen como agujeros). Respeta la casilla CLO3D.
+- CALIDAD DE VECTORES (`__tests__/vectorQuality.test.ts`, test permanente):
+  en todas las familias/opciones (y su version CLO3D) exige 0 puntos
+  repetidos, 0 tramos < 0,02 mm, 0 cortes bajo el rasgo minimo, 0
+  autointersecciones/autosolapes y 0 cruces/solapes entre trazos (las
+  uniones de diseno, un extremo sobre otro trazo, si valen). Lo que
+  encontro y se corrigio: (1) el kerf hacia adentro daba vuelta las puntas
+  agudas (bisagra bolo): `offsetPolygonClean` (cleanOffset.ts) limpia con
+  Clipper.Union FillRule.Positive si hay autointerseccion; (2) horquillas
+  de la cruz con apertura < 1 mm iban y volvian por la misma linea (doble
+  pasada del laser): ahora la cruz es un corte recto
+  (`CROSS_MIN_HALF_OPENING_MM`); con el espaciado por defecto (2,5 mm) TODAS
+  las cruces son rectas; (3) cortes que tras recortar y acortar por kerf
+  quedan < 1 mm se descartan en `emitElement`; (4) las ranuras CLO3D se
+  simplifican a 5 micrones (la union dejaba tramos de micrones).
 - PROBETA RECORTADA (`geometry/laserCrop.ts`, estado `laserCrop` en el store:
   enabled, centro, ancho, alto, margen): en Exportar, con pieza propia (no
   probeta fija ni capas), un recuadro punteado arrastrable en LaserView

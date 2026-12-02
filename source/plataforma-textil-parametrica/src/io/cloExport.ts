@@ -15,6 +15,10 @@
 import { Clipper, FillRule, type Paths64 } from 'clipper2-js'
 import type { CutPath, LaserCutResult } from '../geometry/laserCut'
 import { distanceToSegment, polylineOutline, type Vec2 } from '../geometry/polygon'
+import { simplifyLoop } from './importBoundary'
+
+/** Tolerancia de limpieza del contorno de las ranuras (mm). */
+const CLEAN_EPS_MM = 0.005
 
 /** Unidades de Clipper por mm (micrones). */
 const SCALE = 1000
@@ -91,9 +95,14 @@ export function closeOpenCuts<T extends Pick<LaserCutResult, 'paths'>>(
       s.map(([x, z]) => ({ x: Math.round(x * SCALE), y: Math.round(z * SCALE) })),
     )
   const merged = Clipper.Union(slots as Paths64, undefined, FillRule.NonZero)
+  // la union deja vertices redundantes (tramos de micrones, puntos alineados):
+  // se limpian sin mover ninguna esquina (5 micrones de tolerancia).
   const cuts: CutPath[] = merged.map((path) => ({
     layer: 'corte',
-    points: path.map((p) => [p.x / SCALE, p.y / SCALE] as const),
+    points: simplifyLoop(
+      path.map((p) => [p.x / SCALE, p.y / SCALE] as const),
+      CLEAN_EPS_MM,
+    ),
     closed: true,
   }))
   // mismo orden de corte: las ranuras van donde estaban los cortes (antes del contorno).

@@ -449,6 +449,9 @@ export function hingeLatticeKind(pattern: HingePattern): HingeLatticeKind {
   return 'brick'
 }
 
+/** Media apertura minima de la horquilla de la cruz (mm); menos = corte recto. */
+const CROSS_MIN_HALF_OPENING_MM = 0.5
+
 /**
  * Elemento de una bisagra en filas, centrado en el origen: largo `L` a lo
  * largo de x, ancho `w` en z (amplitud en corchetes, horquilla en cruz).
@@ -519,7 +522,20 @@ export function hingeRowElement(
       return [{ points: [...top, ...bottom.reverse()], closed: true }]
     }
     case 'cross': {
-      // >—< : horquillas abiertas hacia los extremos.
+      // >—< : horquillas abiertas hacia los extremos. Con la horquilla casi
+      // cerrada (abre menos de 1 mm) sus dos brazos van y vuelven por la
+      // misma linea: el laser cortaria dos veces el mismo trazo. Ahi la cruz
+      // es un corte recto.
+      if (b < CROSS_MIN_HALF_OPENING_MM)
+        return [
+          {
+            points: [
+              [-a, 0],
+              [a, 0],
+            ],
+            closed: false,
+          },
+        ]
       const f = Math.min(a * 0.35, Math.max(b, 0.5))
       return [
         {

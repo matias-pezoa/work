@@ -232,15 +232,29 @@ describe('CLO3D: cortes abiertos como poligono cerrado', () => {
 })
 
 describe('CLO3D: uniones de punta', () => {
-  it('bisagra cruz: tres trazos que solo se tocan de punta salen como un contorno', () => {
+  it('bisagra cruz: los trazos de una cruz (que solo se tocan de punta) salen como un contorno', () => {
     const r = buildLaserCut(
       [createAttractor(new THREE.Vector3(0, 0, 0), { radius: 10, falloff: 'linear' })],
-      { ...DEFAULT_LASER, family: 'hinge', hingePattern: 'cross' },
+      // filas separadas 10 mm: horquillas abiertas (con 2,5 mm se cierran y la
+      // cruz es un corte recto).
+      { ...DEFAULT_LASER, family: 'hinge', hingePattern: 'cross', hingeSpacingMm: 10 },
     )
-    const openCuts = r.paths.filter((p) => !p.closed).length
-    expect(openCuts % 3).toBe(0)
+    // cruces = grupos de trazos que se tocan (una cruz con horquilla casi
+    // cerrada es un solo corte recto; una abierta, tres trazos).
+    const open = r.paths.filter((p) => !p.closed)
+    const touch = (a: (typeof open)[number], b: (typeof open)[number]) =>
+      [a.points[0], a.points[a.points.length - 1]].some((q) =>
+        b.points.some((s, k) => k > 0 && distToSeg(q, b.points[k - 1], s) < 1e-6),
+      )
+    const group = open.map((_, k) => k)
+    const find = (k: number): number => (group[k] === k ? k : (group[k] = find(group[k])))
+    for (let i = 0; i < open.length; i++)
+      for (let j = 0; j < open.length; j++)
+        if (i !== j && touch(open[i], open[j])) group[find(i)] = find(j)
+    const crosses = new Set(open.map((_, k) => find(k))).size
+    expect(crosses).toBeLessThan(open.length) // hay cruces de tres trazos
     const slots = closeOpenCuts(r, 0.2).paths.filter((p) => p.layer === 'corte')
-    expect(slots).toHaveLength(openCuts / 3)
+    expect(slots).toHaveLength(crosses)
   })
 
   it('un extremo libre no se prolonga', () => {
@@ -311,3 +325,17 @@ describe('JPG en un solo color', () => {
     expect(r.svg).toContain('<g id="calado" fill="#ffffff"')
   })
 })
+
+function distToSeg(
+  p: readonly [number, number],
+  a: readonly [number, number],
+  b: readonly [number, number],
+): number {
+  const dx = b[0] - a[0]
+  const dz = b[1] - a[1]
+  const l = dx * dx + dz * dz
+  const t = l
+    ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l))
+    : 0
+  return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dz - p[1])
+}

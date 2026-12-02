@@ -107,6 +107,7 @@ import {
 } from './laserImage'
 import { createMarginClip, type MarginClip } from './marginClip'
 import { createOverlapClipper } from './moduleBoolean'
+import { offsetPolygonClean } from './cleanOffset'
 
 /** Piso absoluto del puente de material entre cortes, en mm. */
 export const MIN_BRIDGE_MM = 1
@@ -1620,11 +1621,9 @@ function emitElement(
   for (const s of designed) {
     if (s.closed) {
       ctx.stats.openAreaMm2 += polygonArea(s.points)
-      ctx.out.push({
-        layer: 'calado',
-        points: offsetPolygon(s.points, -ctx.comp / 2),
-        closed: true,
-      })
+      // kerf hacia adentro sin autointersecciones (puntas agudas: ver cleanOffset.ts).
+      for (const points of offsetPolygonClean(s.points, -ctx.comp / 2))
+        ctx.out.push({ layer: 'calado', points, closed: true })
     } else {
       // un extremo que cae sobre otro trazo del mismo elemento es una union
       // (horquilla de la cruz, centro del tripode): ahi el corte sigue, no se acorta.
@@ -1643,6 +1642,12 @@ function emitElement(
         free(s.points[0]) ? half : 0,
         free(s.points[s.points.length - 1]) ? half : 0,
       )
+      // recortado (margen, solapes) y acortado por kerf puede quedar en un
+      // punto: menos que el rasgo minimo no se corta (el haz solo quemaria).
+      if (polylineLength(trimmed, false) < MIN_FEATURE_MM) {
+        ctx.stats.skippedBySize++
+        continue
+      }
       ctx.out.push({ layer: 'corte', points: trimmed, closed: false })
     }
   }
