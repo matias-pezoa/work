@@ -690,6 +690,31 @@ button.ghost {
   pointer-events: none;
 }
 
+/* recuadro de la probeta recortada: se arrastra desde cualquier punto */
+.laser-crop-rect {
+  fill: rgba(255, 255, 255, 0.06);
+  stroke: var(--white);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  cursor: move;
+}
+
+.laser-crop-margin {
+  fill: none;
+  stroke: var(--gray-2);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.laser-crop-label {
+  fill: var(--white);
+  font-family: var(--font-mono);
+  pointer-events: none;
+}
+
 .laser-center-handle {
   fill: transparent;
   stroke: var(--white);

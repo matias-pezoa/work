@@ -46,6 +46,8 @@ const HANDLE_PX = 7
 type Drag =
   | { kind: 'attractor'; id: string; index: number }
   | { kind: 'center' }
+  /** recuadro de la probeta recortada: `grab` = donde se tomo, respecto de su centro. */
+  | { kind: 'crop'; grab: Vec2 }
   | { kind: 'pan'; clientX: number; clientY: number; center: Vec2 }
 
 export function LaserView({ result, set, frames = [], image = null }: LaserViewProps) {
@@ -60,6 +62,16 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
 
   const laser = useAppStore((s) => s.laser)
   const setLaserParam = useAppStore((s) => s.setLaserParam)
+  const crop = useAppStore((s) => s.laserCrop)
+  const setCrop = useAppStore((s) => s.setLaserCrop)
+  const laserPiece = useAppStore((s) => s.laserPiece)
+  // recuadro de probeta: solo en el diseno de una pieza propia (no en la
+  // probeta fija, ni en la cama de capas).
+  const showCrop =
+    crop.enabled &&
+    laserPiece === 'custom' &&
+    laser.family !== 'layers' &&
+    frames.length === 0
   const showCenter =
     set !== null &&
     ((ELEMENT_FAMILIES.has(laser.family) && laser.layout === 'radial') ||
@@ -133,6 +145,16 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
         d.center[0] - (e.clientX - d.clientX) * mmPerPx,
         d.center[1] - (e.clientY - d.clientY) * mmPerPx,
       ])
+      return
+    }
+    if (d.kind === 'crop') {
+      const [x, z] = toMm(e.clientX, e.clientY)
+      // el centro del recuadro queda dentro de la caja de la pieza.
+      const sb = polygonBounds(result.sheet.outer)
+      setCrop({
+        cx: Math.round(Math.min(sb.maxX, Math.max(sb.minX, x - d.grab[0]))),
+        cz: Math.round(Math.min(sb.maxZ, Math.max(sb.minZ, z - d.grab[1]))),
+      })
       return
     }
     if (d.kind === 'center') {
@@ -287,6 +309,41 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
             className="laser-attr-ghost"
           />
         ),
+      )}
+
+      {showCrop && (
+        <g className="laser-crop">
+          {/* zona donde quedan los cortes (margen interior) */}
+          <rect
+            x={crop.cx - crop.w / 2 + crop.marginMm}
+            y={crop.cz - crop.h / 2 + crop.marginMm}
+            width={Math.max(0, crop.w - 2 * crop.marginMm)}
+            height={Math.max(0, crop.h - 2 * crop.marginMm)}
+            className="laser-crop-margin"
+          />
+          <rect
+            x={crop.cx - crop.w / 2}
+            y={crop.cz - crop.h / 2}
+            width={crop.w}
+            height={crop.h}
+            className="laser-crop-rect"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              if (e.button !== 0) return
+              const [x, z] = toMm(e.clientX, e.clientY)
+              drag.current = { kind: 'crop', grab: [x - crop.cx, z - crop.cz] }
+              svgRef.current?.setPointerCapture(e.pointerId)
+            }}
+          />
+          <text
+            x={crop.cx - crop.w / 2}
+            y={crop.cz - crop.h / 2 - 2 * mmPerPx * 6}
+            fontSize={11 * mmPerPx}
+            className="laser-crop-label"
+          >
+            probeta {crop.w} x {crop.h} mm
+          </text>
+        </g>
       )}
 
       {showCenter && (

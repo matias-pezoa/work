@@ -61,10 +61,16 @@ import {
   CLO_SLOT_PARAM,
   downloadBedAi,
   downloadBedDxf,
+  downloadBedJpg,
   downloadBedPdf,
   downloadBedSvg,
   downloadLaserAi,
   downloadLaserDxf,
+  downloadLaserJpg,
+  downloadSpecimenCrop,
+  downloadZip,
+  laserBundleFiles,
+  type JpgBackground,
   downloadLaserPdf,
   downloadLaserSvg,
   downloadSwatchSvg,
@@ -82,6 +88,7 @@ import {
   specimenFileName,
   surnameSlug,
 } from '../geometry/laserSpecimens'
+import { cropToSpecimen } from '../geometry/laserCrop'
 
 interface LaserPanelProps {
   result: LaserCutResult
@@ -137,6 +144,33 @@ const SPECIMEN_NUMBER_PARAM = {
   default: 1,
   unit: '-',
 } as const
+
+/** Recuadro de la probeta recortada de una pieza grande (export). */
+const CROP_W_PARAM = {
+  key: 'cropW',
+  label: 'Probeta: ancho',
+  min: 20,
+  max: 1000,
+  step: 1,
+  default: 200,
+  unit: 'mm',
+} as const
+const CROP_H_PARAM = { ...CROP_W_PARAM, key: 'cropH', label: 'Probeta: alto' } as const
+const CROP_MARGIN_PARAM = {
+  key: 'cropMargin',
+  label: 'Probeta: margen interior',
+  min: 0,
+  max: 50,
+  step: 1,
+  default: 10,
+  unit: 'mm',
+} as const
+
+/** Botones de JPG: dibujo negro sobre blanco o blanco sobre negro. */
+const JPG_LABELS: Record<JpgBackground, string> = {
+  white: 'JPG fondo blanco',
+  black: 'JPG fondo negro',
+}
 
 export function LaserPanel({
   result,
@@ -245,6 +279,39 @@ export function LaserPanel({
     if (!forClo) return r
     const { closeOpenCuts } = await import('../io/cloExport')
     return closeOpenCuts(r, cloSlotMm)
+  }
+  // probeta recortada de esta pieza (recuadro arrastrable en la vista).
+  const crop = useAppStore((s) => s.laserCrop)
+  const setCrop = useAppStore((s) => s.setLaserCrop)
+  const canCrop = !specimen && family !== 'layers'
+  const cropOn = canCrop && crop.enabled
+  const specimenName = `${exportName}_probeta`
+  const cropSpecimen = () =>
+    cropToSpecimen(result, crop, crop.marginMm, laser.kerfCompensation ? laser.kerfMm : 0)
+  const [zipBusy, setZipBusy] = useState(false)
+  // ZIP: todos los formatos de la pieza (o la cama) y, si esta activa, la probeta.
+  const packZip = async () => {
+    setZipBusy(true)
+    try {
+      const files =
+        family === 'layers'
+          ? bed
+            ? await laserBundleFiles(await forExport(bed), exportName, {
+                labels: bed.labels,
+                frames: bed.frames,
+              })
+            : []
+          : await laserBundleFiles(await forExport(result), exportName, { padMm: pad })
+      if (cropOn)
+        files.push(
+          ...(await laserBundleFiles(await forExport(cropSpecimen()), specimenName, {
+            padMm: 0,
+          })),
+        )
+      if (files.length) downloadZip(files, exportName)
+    } finally {
+      setZipBusy(false)
+    }
   }
 
   const downloadSwatch = (variant: SwatchVariant) =>
@@ -422,7 +489,7 @@ export function LaserPanel({
             </label>
             <p className="hint">
               {laser.moduleAdaptive
-                ? 'Sin grilla fija: cada modulo se ubica lo mas cerca posible de los demas, a la separacion elegida. Donde son chicos (lejos del atractor) entran muchos mas.'
+                ? 'Sin grilla fija: los modulos se acomodan en filas, cada uno a la separacion elegida del anterior segun su tamano. Donde son chicos las filas se juntan y entran muchos mas.'
                 : 'Apagado: grilla fija, con el paso del modulo mas grande.'}
             </p>
             {laser.moduleAdaptive && (
@@ -437,8 +504,8 @@ export function LaserPanel({
                 </label>
                 <p className="hint">
                   {laser.moduleAnchor
-                    ? 'En cada punto atractor queda un modulo derecho y todo el patron crece desde el: el giro por el campo entra de a poco hasta el radio del punto. Las lineas atractoras no anclan.'
-                    : 'Apagado: los modulos se reparten desde los mas grandes, sin un modulo fijo en el punto.'}
+                    ? 'En el punto atractor queda un modulo derecho y todas las filas crecen desde el (con varios puntos, desde el primero de la lista); el giro por el campo entra de a poco hasta el radio del punto. Las lineas atractoras no anclan.'
+                    : 'Apagado: las filas crecen desde el centro de la pieza.'}
                 </p>
               </>
             )}
@@ -731,6 +798,69 @@ export function LaserPanel({
             </p>
           </>
         )}
+        {canCrop && (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={crop.enabled}
+                onChange={() => setCrop({ enabled: !crop.enabled })}
+              />
+              Recortar una probeta de esta pieza
+            </label>
+            {crop.enabled && (
+              <>
+                <p className="hint">
+                  Arrastra el recuadro punteado en la vista hasta la parte del calado que
+                  quieres probar. Los cortes que cruzan su borde se recortan al margen
+                  interior.
+                </p>
+                <ParamSlider
+                  param={CROP_W_PARAM}
+                  value={crop.w}
+                  onChange={(w) => setCrop({ w })}
+                />
+                <ParamSlider
+                  param={CROP_H_PARAM}
+                  value={crop.h}
+                  onChange={(h) => setCrop({ h })}
+                />
+                <ParamSlider
+                  param={CROP_MARGIN_PARAM}
+                  value={crop.marginMm}
+                  onChange={(marginMm) => setCrop({ marginMm })}
+                />
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => setCrop({ cx: 0, cz: 0 })}
+                >
+                  Volver el recuadro al centro de la pieza
+                </button>
+                <p className="hint">
+                  Probeta: <code>{specimenName}</code>
+                </p>
+                <div className="row">
+                  {(['svg', 'dxf', 'ai', 'pdf'] as const).map((fmt) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      className="primary"
+                      disabled={!canExport}
+                      onClick={() =>
+                        void forExport(cropSpecimen()).then((s) =>
+                          downloadSpecimenCrop(s, fmt, specimenName),
+                        )
+                      }
+                    >
+                      Probeta {fmt.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        )}
         {family === 'layers' ? (
           <>
             {BED_UI_PARAMS.map(slider)}
@@ -789,6 +919,22 @@ export function LaserPanel({
                 PDF
               </button>
             </div>
+            <div className="row">
+              {(['white', 'black'] as const).map((bg) => (
+                <button
+                  key={bg}
+                  type="button"
+                  className="primary"
+                  disabled={!bed || !canExport}
+                  onClick={() =>
+                    bed &&
+                    void forExport(bed).then((b) => downloadBedJpg(b, exportName, bg))
+                  }
+                >
+                  {JPG_LABELS[bg]}
+                </button>
+              ))}
+            </div>
           </>
         ) : (
           <div className="row">
@@ -834,10 +980,45 @@ export function LaserPanel({
             </button>
           </div>
         )}
+        {family !== 'layers' && (
+          <div className="row">
+            {(['white', 'black'] as const).map((bg) => (
+              <button
+                key={bg}
+                type="button"
+                className="primary"
+                disabled={!canExport}
+                onClick={() =>
+                  void forExport(result).then((r) =>
+                    downloadLaserJpg(r, exportName, pad, bg),
+                  )
+                }
+              >
+                {JPG_LABELS[bg]}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="row">
+          <button
+            type="button"
+            className="primary"
+            disabled={!canExport || zipBusy || (family === 'layers' && !bed)}
+            onClick={() => void packZip()}
+          >
+            {zipBusy
+              ? 'Empaquetando…'
+              : cropOn
+                ? 'Empaquetar todo + probeta (ZIP)'
+                : 'Empaquetar todo (ZIP)'}
+          </button>
+        </div>
         <p className="hint">
           AI = Illustrator 3, el formato que leen RDWorks y LightBurn. PDF vectorial a
           escala real, con una capa por tipo de corte. Colores: calados azul, cortes
-          verde, contorno rojo (se corta al final).
+          verde, contorno rojo (se corta al final). JPG = imagen en un solo color para
+          mostrar o compartir (no para cortar): negro sobre blanco o blanco sobre negro,
+          con los calados rellenos.
         </p>
         <details className="more nested">
           <summary>Detalle tecnico</summary>

@@ -9,6 +9,7 @@ import {
   laserToPdf,
   laserToSvg,
   pathData,
+  svgForRaster,
 } from '../exportLaser'
 import { polygonArea, polylineLength } from '../../geometry/polygon'
 import { closeOpenCuts } from '../cloExport'
@@ -261,5 +262,52 @@ describe('CLO3D: uniones de punta', () => {
     const xs = paths[0].points.map(([x]) => x)
     expect(Math.min(...xs)).toBeCloseTo(0, 6)
     expect(Math.max(...xs)).toBeCloseTo(10, 6)
+  })
+})
+
+describe('JPG: SVG listo para rasterizar', () => {
+  const svg = laserToSvg(result, 'x', [], [], 0)
+  const { minX, maxX, minZ, maxZ } = result.bounds
+  const w = maxX - minX
+  const h = maxZ - minZ
+
+  it('200 ppp: el tamano en px sale de los mm y el trazo se engrosa', () => {
+    const r = svgForRaster(svg, w, h)
+    expect(r.width).toBe(Math.round((w * 200) / 25.4))
+    expect(r.height).toBe(Math.round((h * 200) / 25.4))
+    expect(r.svg).toContain(`width="${r.width}" height="${r.height}"`)
+    expect(r.svg).not.toContain('stroke-width="0.1"')
+  })
+
+  it('pieza grande: no pasa de 8000 px por lado', () => {
+    const r = svgForRaster(svg, 1500, 900)
+    expect(r.width).toBe(8000)
+    expect(r.height).toBe(4800)
+  })
+})
+
+describe('JPG en un solo color', () => {
+  const calados = buildLaserCut(
+    [createAttractor(new THREE.Vector3(0, 0, 0), { radius: 40, falloff: 'linear' })],
+    { ...DEFAULT_LASER, family: 'perforation' },
+  )
+  const svg = laserToSvg(calados, 'x', [{ x: 0, z: 0, sizeMm: 5, text: 'A' }], [], 0)
+  const colors = (s: string) =>
+    new Set(
+      [...s.matchAll(/(?:stroke|fill)="(#[0-9a-fA-F]{6})"/g)].map((m) =>
+        m[1].toLowerCase(),
+      ),
+    )
+
+  it('fondo blanco: todo el dibujo en negro y los calados rellenos', () => {
+    const r = svgForRaster(svg, 200, 200, 'white')
+    expect([...colors(r.svg)]).toEqual(['#000000'])
+    expect(r.svg).toContain('<g id="calado" fill="#000000"')
+  })
+
+  it('fondo negro: todo el dibujo en blanco y los calados rellenos', () => {
+    const r = svgForRaster(svg, 200, 200, 'black')
+    expect([...colors(r.svg)]).toEqual(['#ffffff'])
+    expect(r.svg).toContain('<g id="calado" fill="#ffffff"')
   })
 })

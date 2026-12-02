@@ -43,6 +43,28 @@ export type GizmoMode = 'translate' | 'rotate'
 /** Corte laser: probeta fija de 200 x 200 mm, o pieza de medida/forma libre. */
 export type LaserPiece = 'specimen' | 'custom'
 
+/**
+ * Probeta recortada de una pieza grande (export): recuadro en mm sobre la
+ * pieza (centro + medidas) y margen interior de los cortes. Ver laserCrop.ts.
+ */
+export interface LaserCropState {
+  enabled: boolean
+  cx: number
+  cz: number
+  w: number
+  h: number
+  marginMm: number
+}
+
+const DEFAULT_CROP: LaserCropState = {
+  enabled: false,
+  cx: 0,
+  cz: 0,
+  w: 200,
+  h: 200,
+  marginMm: 10,
+}
+
 /** Campos numericos de SpikeFieldParams editables desde la UI. */
 export type FieldNumericKey = Exclude<keyof SpikeFieldParams, 'combine' | 'alignToField'>
 /** Campos numericos de WaveFieldParams editables desde la UI. */
@@ -116,6 +138,7 @@ export interface AppState {
   /** Imagen para la familia imagen / campo de imagen (luminancia reducida). */
   laserImage: ImportedImage | null
   laserPiece: LaserPiece
+  laserCrop: LaserCropState
   /** Apellido de quien corta: va en el nombre de archivo (`apellido_probeta_NN`). */
   specimenSurname: string
   specimenNumber: number
@@ -162,6 +185,7 @@ export interface AppState {
   setLaserPreviewBed: (on: boolean) => void
   setLaserImage: (image: ImportedImage | null) => void
   setLaserPiece: (piece: LaserPiece) => void
+  setLaserCrop: (patch: Partial<LaserCropState>) => void
   setSpecimenSurname: (surname: string) => void
   setSpecimenNumber: (n: number) => void
   addLaserAttractor: (position: [number, number, number]) => void
@@ -295,6 +319,7 @@ export const useAppStore = create<AppState>((set) => ({
   laserPreviewBed: false,
   laserImage: null,
   laserPiece: 'specimen',
+  laserCrop: { ...DEFAULT_CROP },
   specimenSurname: '',
   specimenNumber: 1,
   selectedPointIndex: null,
@@ -436,6 +461,7 @@ export const useAppStore = create<AppState>((set) => ({
   setLaserImage: (laserImage) => set({ laserImage }),
 
   setLaserPiece: (laserPiece) => set({ laserPiece }),
+  setLaserCrop: (patch) => set((s) => ({ laserCrop: { ...s.laserCrop, ...patch } })),
 
   setSpecimenSurname: (specimenSurname) => set({ specimenSurname }),
 
@@ -539,6 +565,7 @@ export const useAppStore = create<AppState>((set) => ({
       laserPreviewBed: false,
       laserImage: null,
       laserPiece: 'specimen',
+      laserCrop: { ...DEFAULT_CROP },
       specimenNumber: 1,
       selectedPointIndex: null,
       gizmoMode: 'translate',

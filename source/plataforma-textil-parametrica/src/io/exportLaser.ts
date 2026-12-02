@@ -17,6 +17,7 @@ import type { Vec2 } from '../geometry/polygon'
 import { textToStrokes } from '../geometry/strokeFont'
 import type { NumberParam } from '../utils/params'
 import { triggerDownload } from './download'
+import { createZip, type ZipEntry } from './zip'
 
 /**
  * Ancho de la ranura con que se cierran los cortes abiertos para CLO3D
@@ -460,6 +461,194 @@ export function downloadLaserSvg(
     new Blob([laserToSvg(result, filename, [], [], padMm)], { type: 'image/svg+xml' }),
     `${filename}.svg`,
   )
+}
+
+/** Resolucion del JPG (puntos por pulgada) y tope de pixeles por lado. */
+const JPG_DPI = 200
+const JPG_MAX_PX = 8000
+/** Grosor minimo de trazo en el JPG (px): 0,1 mm a 200 ppp no se veria. */
+const JPG_MIN_STROKE_PX = 1.5
+
+/** Fondo del JPG: el dibujo va en el color opuesto (negro sobre blanco o al reves). */
+export type JpgBackground = 'white' | 'black'
+
+/**
+ * SVG del laser -> tamano en px del JPG y SVG listo para rasterizar (sin
+ * mm, con el trazo engrosado) en UN solo color: todo el dibujo (calados,
+ * cortes, contorno, rotulos, marco de cama) en el opuesto al fondo, y los
+ * calados RELLENOS para que se lean como agujeros en la tela. Pura: el
+ * rasterizado vive en `downloadSvgAsJpg`.
+ */
+export function svgForRaster(
+  svg: string,
+  widthMm: number,
+  heightMm: number,
+  background: JpgBackground = 'white',
+): { svg: string; width: number; height: number } {
+  let pxPerMm = JPG_DPI / 25.4
+  const side = Math.max(widthMm, heightMm)
+  if (side * pxPerMm > JPG_MAX_PX) pxPerMm = JPG_MAX_PX / side
+  const width = Math.max(1, Math.round(widthMm * pxPerMm))
+  const height = Math.max(1, Math.round(heightMm * pxPerMm))
+  const strokeMm = Math.max(0.1, JPG_MIN_STROKE_PX / pxPerMm)
+  const ink = background === 'white' ? '#000000' : '#ffffff'
+  return {
+    width,
+    height,
+    svg: svg
+      .replace(
+        /width="[\d.]+mm" height="[\d.]+mm"/,
+        `width="${width}" height="${height}"`,
+      )
+      .replace('stroke-width="0.1"', `stroke-width="${fmt(strokeMm)}"`)
+      .replace(/stroke="#[0-9a-fA-F]{6}"/g, `stroke="${ink}"`)
+      .replace(/fill="#[0-9a-fA-F]{6}"/g, `fill="${ink}"`)
+      .replace('<g id="calado" ', `<g id="calado" fill="${ink}" `),
+  }
+}
+
+/** Rasteriza el SVG sobre el fondo elegido (canvas del navegador) y devuelve el JPG. */
+async function svgToJpgBlob(
+  svg: string,
+  widthMm: number,
+  heightMm: number,
+  background: JpgBackground,
+): Promise<Blob> {
+  const r = svgForRaster(svg, widthMm, heightMm, background)
+  const url = URL.createObjectURL(new Blob([r.svg], { type: 'image/svg+xml' }))
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = r.width
+    canvas.height = r.height
+    const g = canvas.getContext('2d')
+    if (!g) throw new Error('El navegador no pudo crear la imagen.')
+    g.fillStyle = background === 'white' ? '#ffffff' : '#000000'
+    g.fillRect(0, 0, r.width, r.height)
+    g.drawImage(img, 0, 0, r.width, r.height)
+    const blob = await new Promise<Blob | null>((res) =>
+      canvas.toBlob(res, 'image/jpeg', 0.92),
+    )
+    if (!blob) throw new Error('El navegador no pudo crear la imagen.')
+    return blob
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+const JPG_SUFFIX: Record<JpgBackground, string> = {
+  white: '_fondo-blanco',
+  black: '_fondo-negro',
+}
+
+/** Imagen JPG del diseno en un color (para mostrar o compartir, no para cortar). */
+export async function downloadLaserJpg(
+  result: Pick<LaserCutResult, 'paths' | 'bounds'>,
+  filename = 'corte-laser',
+  padMm = SVG_PAD_MM,
+  background: JpgBackground = 'white',
+): Promise<void> {
+  const { minX, maxX, minZ, maxZ } = result.bounds
+  const blob = await svgToJpgBlob(
+    laserToSvg(result, filename, [], [], padMm),
+    maxX - minX + 2 * padMm,
+    maxZ - minZ + 2 * padMm,
+    background,
+  )
+  triggerDownload(blob, `${filename}${JPG_SUFFIX[background]}.jpg`)
+}
+
+export async function downloadBedJpg(
+  bed: BedLayout,
+  filename = 'cama-laser',
+  background: JpgBackground = 'white',
+): Promise<void> {
+  const { minX, maxX, minZ, maxZ } = bed.bounds
+  const blob = await svgToJpgBlob(
+    laserToSvg(bed, filename, bed.labels, bed.frames),
+    maxX - minX + 2 * SVG_PAD_MM,
+    maxZ - minZ + 2 * SVG_PAD_MM,
+    background,
+  )
+  triggerDownload(blob, `${filename}${JPG_SUFFIX[background]}.jpg`)
+}
+
+/**
+ * Todos los formatos de un diseno para el ZIP: SVG, DXF, AI, PDF y los dos
+ * JPG. `labels`/`frames` solo en la cama (rotulos y marco de referencia).
+ */
+export async function laserBundleFiles(
+  result: Pick<LaserCutResult, 'paths' | 'bounds'>,
+  name: string,
+  opts: {
+    padMm?: number
+    labels?: readonly TextLabel[]
+    frames?: readonly (readonly Vec2[])[]
+  } = {},
+): Promise<ZipEntry[]> {
+  const pad = opts.padMm ?? SVG_PAD_MM
+  const labels = opts.labels ?? []
+  const frames = opts.frames ?? []
+  const enc = new TextEncoder()
+  const svg = laserToSvg(result, name, labels, frames, pad)
+  const { minX, maxX, minZ, maxZ } = result.bounds
+  const files: ZipEntry[] = [
+    { name: `${name}.svg`, data: enc.encode(svg) },
+    { name: `${name}.dxf`, data: enc.encode(laserToDxf(result, labels, frames)) },
+    { name: `${name}.ai`, data: enc.encode(laserToAi(result, name, labels, pad)) },
+    { name: `${name}.pdf`, data: enc.encode(laserToPdf(result, name, labels, pad)) },
+  ]
+  for (const bg of ['white', 'black'] as const) {
+    const blob = await svgToJpgBlob(svg, maxX - minX + 2 * pad, maxZ - minZ + 2 * pad, bg)
+    files.push({
+      name: `${name}${JPG_SUFFIX[bg]}.jpg`,
+      data: new Uint8Array(await blob.arrayBuffer()),
+    })
+  }
+  return files
+}
+
+/** Descarga un .zip con los archivos dados. */
+export function downloadZip(files: readonly ZipEntry[], filename: string): void {
+  triggerDownload(
+    new Blob([createZip(files) as BlobPart], { type: 'application/zip' }),
+    `${filename}.zip`,
+  )
+}
+
+/**
+ * Probeta recortada (`cropToSpecimen`): sin aire alrededor, como la probeta
+ * de 200 x 200 (el archivo mide el recuadro + kerf).
+ */
+export function downloadSpecimenCrop(
+  specimen: Pick<LaserCutResult, 'paths' | 'bounds'>,
+  format: 'svg' | 'dxf' | 'ai' | 'pdf',
+  filename: string,
+): void {
+  if (format === 'svg')
+    triggerDownload(
+      new Blob([laserToSvg(specimen, filename, [], [], 0)], { type: 'image/svg+xml' }),
+      `${filename}.svg`,
+    )
+  else if (format === 'dxf')
+    triggerDownload(
+      new Blob([laserToDxf(specimen)], { type: 'application/dxf' }),
+      `${filename}.dxf`,
+    )
+  else if (format === 'ai')
+    triggerDownload(
+      new Blob([laserToAi(specimen, filename, [], 0)], {
+        type: 'application/postscript',
+      }),
+      `${filename}.ai`,
+    )
+  else
+    triggerDownload(
+      new Blob([laserToPdf(specimen, filename, [], 0)], { type: 'application/pdf' }),
+      `${filename}.pdf`,
+    )
 }
 
 export function downloadSwatchSvg(

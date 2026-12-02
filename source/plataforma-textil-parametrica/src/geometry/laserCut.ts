@@ -2298,19 +2298,32 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   })
 }
 
-/** Tope de posiciones candidatas del reparto adaptativo (anti-congelamiento). */
-const MAX_ADAPTIVE_CANDIDATES = 80000
+/** Tope de filas / modulos por fila del reparto adaptativo (anti-congelamiento). */
+const MAX_ADAPTIVE_STEPS = 4000
+
+/** Caja de un modulo armado, en su marco local (centro del modulo = 0, 0). */
+interface LocalBox {
+  minX: number
+  maxX: number
+  minZ: number
+  maxZ: number
+}
 
 /**
- * Densidad adaptativa (`moduleAdaptive`): sin grilla fija. Cada modulo toma
- * su tamano del campo y se ubica lo mas cerca posible de los ya colocados,
- * siempre a `req` (separacion + kerf) de sus cajas: donde los modulos son
- * chicos (lejos del atractor) entran muchos mas y la densidad sube.
+ * Densidad adaptativa (`moduleAdaptive`), por FILAS como un texto que se
+ * compone: cada modulo toma su tamano del campo y se ubica a `req`
+ * (separacion + kerf) del anterior segun su ancho real; cada fila mide lo
+ * que su modulo mas alto y la siguiente empieza a `req` de ella. Donde los
+ * modulos son chicos las filas se acortan y entran mas: la densidad sube
+ * sin desordenarse (un reparto anterior, que rellenaba huecos con modulos
+ * chicos donde cupieran, dejaba filas cortadas y fragmentos sueltos).
  *
- * Candidatos en una grilla hexagonal fina (medio paso del modulo mas chico),
- * colocados de MAYOR a menor tamano (los grandes primero, los chicos
- * rellenan). La separacion se mide entre las CAJAS de los modulos (giradas
- * como se ven): un modulo chico no se mete en el hueco de uno grande.
+ * Todo crece desde un ORIGEN: el primer punto atractor si se ancla (ahi
+ * queda un modulo derecho, el giro por el campo entra de a poco hasta su
+ * radio) o el centro de la pieza. La fila del origen se arma hacia ambos
+ * lados y las demas hacia arriba y abajo. La separacion se mide entre las
+ * CAJAS de los modulos (giradas como se ven) y se vuelve a verificar al
+ * emitir.
  */
 function packModulesAdaptive(
   ctx: Ctx,
@@ -2326,121 +2339,156 @@ function packModulesAdaptive(
     f: FieldAt,
     turn: number,
   ) => Shape[] | null,
-  /**
-   * Anclas (puntos atractores, mm): un modulo DERECHO centrado en cada una y
-   * el resto creciendo desde ahi (por distancia, grilla alineada al punto,
-   * giro por el campo que entra de a poco hasta `radius`).
-   */
+  /** Puntos atractores para anclar (mm); se usa el primero como origen. */
   anchors: readonly { x: number; z: number; radius: number }[] = [],
 ): void {
   const sb = polygonBounds(ctx.sheet.outer)
-  const w = sb.maxX - sb.minX
-  const h = sb.maxZ - sb.minZ
-  let step = Math.max(MIN_FEATURE_MM, (minExtent + req) / 2)
-  const count = (w / step) * (h / (step * 0.866))
-  if (count > MAX_ADAPTIVE_CANDIDATES) step *= Math.sqrt(count / MAX_ADAPTIVE_CANDIDATES)
-  const rowStep = step * (Math.sqrt(3) / 2)
+  const anchor = anchors[0]
+  const origin = anchor ?? { x: (sb.minX + sb.maxX) / 2, z: (sb.minZ + sb.maxZ) / 2 }
+  // giro por el campo: 0 en el ancla (modulo derecho), completo al llegar a su radio.
+  const turnAt = (x: number, z: number) => {
+    if (!anchor) return 1
+    const u = clamp(
+      Math.hypot(x - anchor.x, z - anchor.z) / Math.max(anchor.radius, 1e-6),
+      0,
+      1,
+    )
+    return u * u * (3 - 2 * u)
+  }
+  const placementAt = (x: number, z: number, i: number, j: number): Placement => ({
+    x,
+    z,
+    angle: 0,
+    cellW: 0,
+    cellH: 0,
+    i,
+    j,
+    map: (lx, lz) => [x + lx, z + lz],
+    warped: false,
+  })
+  // el modulo que tocaria en (x, z), con su caja local; null si el campo no corta ahi.
+  const make = (x: number, z: number, i: number, j: number) => {
+    const f = fieldAt(ctx, x, z)
+    const t = cutWeight(ctx, f.value)
+    if (t === null) return null
+    const local = build(t, i, j, placementAt(x, z, i, j), f, turnAt(x, z))
+    if (!local) return null
+    const box: LocalBox = {
+      minX: Infinity,
+      maxX: -Infinity,
+      minZ: Infinity,
+      maxZ: -Infinity,
+    }
+    for (const s of local)
+      for (const [px, pz] of s.points) {
+        box.minX = Math.min(box.minX, px)
+        box.maxX = Math.max(box.maxX, px)
+        box.minZ = Math.min(box.minZ, pz)
+        box.maxZ = Math.max(box.maxZ, pz)
+      }
+    return { local, box }
+  }
 
-  const candidates: {
+  interface Item {
     x: number
     z: number
     i: number
     j: number
-    t: number
-    f: FieldAt
-  }[] = []
-  // con anclas, la grilla fina pasa exactamente por la primera.
-  const ox = anchors.length
-    ? sb.minX + ((((anchors[0].x - sb.minX) % step) + step) % step)
-    : sb.minX
-  const oz = anchors.length
-    ? sb.minZ + ((((anchors[0].z - sb.minZ) % rowStep) + rowStep) % rowStep)
-    : sb.minZ
-  const firstRow = anchors.length ? Math.round((anchors[0].z - oz) / rowStep) : 0
-  for (let j = 0, z = oz; z <= sb.maxZ; j++, z += rowStep) {
-    const shift = Math.abs(j - firstRow) % 2 ? step / 2 : 0
-    for (let i = 0, x = ox + shift - step; x <= sb.maxX; i++, x += step) {
-      if (x < sb.minX || !pointInBoundary(x, z, ctx.sheet)) continue
-      const f = fieldAt(ctx, x, z)
-      const t = cutWeight(ctx, f.value)
-      if (t !== null) candidates.push({ x, z, i, j, t, f })
-    }
-  }
-  const nearest = (x: number, z: number) => {
-    let best = { d: Infinity, radius: 1 }
-    for (const a of anchors) {
-      const d = Math.hypot(x - a.x, z - a.z)
-      if (d < best.d) best = { d, radius: a.radius }
-    }
-    return best
-  }
-  if (anchors.length) {
-    // las anclas van primero (exactas sobre el punto) y el resto por distancia:
-    // el patron crece desde el modulo central hacia afuera.
-    for (const a of anchors) {
-      if (!pointInBoundary(a.x, a.z, ctx.sheet)) continue
-      const f = fieldAt(ctx, a.x, a.z)
-      const t = cutWeight(ctx, f.value)
-      if (t !== null) candidates.unshift({ x: a.x, z: a.z, i: 0, j: 0, t, f })
-    }
-    const dist = candidates.map((c) => nearest(c.x, c.z).d)
-    const order = candidates.map((_, k) => k).sort((a, b) => dist[a] - dist[b] || a - b)
-    const sorted = order.map((k) => candidates[k])
-    candidates.length = 0
-    candidates.push(...sorted)
-  } else {
-    // los mas grandes primero (t mayor = mas cerca del atractor, salvo que
-    // "lejos" sea mas grande que "cerca": se ordena por el tamano real).
-    const size = (t: number) =>
-      lerp(ctx.params.moduleSizeFar, ctx.params.moduleSizeNear, t)
-    candidates.sort((a, b) => size(b.t) - size(a.t))
-  }
-  // giro por el campo: 0 en el ancla (modulo derecho), completo al llegar a su radio.
-  const turnAt = (x: number, z: number) => {
-    if (!anchors.length) return 1
-    const { d, radius } = nearest(x, z)
-    const u = clamp(d / Math.max(radius, 1e-6), 0, 1)
-    return u * u * (3 - 2 * u)
+    local: Shape[]
+    box: LocalBox
   }
 
-  // cajas ya colocadas: separacion `req` entre ellas (cerradas, sin kerf extra).
-  const boxes = createBridgeGuard(req, 0)
-  for (const c of candidates) {
-    if (ctx.out.length >= MAX_ELEMENTS) break
-    const pl: Placement = {
-      x: c.x,
-      z: c.z,
-      angle: 0,
-      cellW: 0,
-      cellH: 0,
-      i: c.i,
-      j: c.j,
-      map: (lx, lz) => [c.x + lx, c.z + lz],
-      warped: false,
-    }
-    const local = build(c.t, c.i, c.j, pl, c.f, turnAt(c.x, c.z))
-    if (!local) continue
-    let minX = Infinity
-    let maxX = -Infinity
-    let minZ = Infinity
-    let maxZ = -Infinity
-    for (const s of local)
-      for (const [x, z] of s.points) {
-        minX = Math.min(minX, x)
-        maxX = Math.max(maxX, x)
-        minZ = Math.min(minZ, z)
-        maxZ = Math.max(maxZ, z)
+  /** Arma una fila centrada en `zc`: desde el origen hacia la derecha y la izquierda. */
+  const layoutRow = (zc: number, j: number): Item[] => {
+    const items: Item[] = []
+    const first = make(origin.x, zc, 0, j)
+    let right = origin.x + (first ? first.box.maxX : minExtent / 2)
+    let left = origin.x + (first ? first.box.minX : -minExtent / 2)
+    if (first) items.push({ x: origin.x, z: zc, i: 0, j, ...first })
+    for (const dir of [1, -1] as const) {
+      let guess = first ? first.box.maxX - first.box.minX : minExtent
+      for (let i = dir, n = 0; n < MAX_ADAPTIVE_STEPS; i += dir, n++) {
+        const edge = dir > 0 ? right + req : left - req
+        if (dir > 0 ? edge > sb.maxX : edge < sb.minX) break
+        // el tamano depende de donde cae el modulo: se estima y se corrige una vez.
+        const est = make(edge + (dir * guess) / 2, zc, i, j)
+        const m =
+          est && make(dir > 0 ? edge - est.box.minX : edge - est.box.maxX, zc, i, j)
+        if (!m) {
+          // aca el campo no corta: se deja el hueco de un modulo minimo.
+          if (dir > 0) right = edge + minExtent
+          else left = edge - minExtent
+          continue
+        }
+        const x = dir > 0 ? edge - m.box.minX : edge - m.box.maxX
+        items.push({ x, z: zc, i, j, ...m })
+        if (dir > 0) right = x + m.box.maxX
+        else left = x + m.box.minX
+        guess = m.box.maxX - m.box.minX
       }
+    }
+    return items
+  }
+  const top = (row: Item[]) => Math.max(0, ...row.map((it) => -it.box.minZ))
+  const bottom = (row: Item[]) => Math.max(0, ...row.map((it) => it.box.maxZ))
+  // fila vecina a `row` en `dir` (+1 abajo, -1 arriba). Su altura depende de
+  // donde cae (el tamano sale del campo): se corrige hasta que se estabiliza,
+  // sin achicar nunca el salto, para que entre ambas quede al menos `req`.
+  // (Con una sola correccion, algunos modulos quedaban pegados a la fila
+  // vecina, la verificacion final los descartaba y se veia una "costura".)
+  const nextRow = (row: Item[], zc: number, j: number, dir: 1 | -1) => {
+    const reach = dir > 0 ? bottom(row) : top(row)
+    let own = dir > 0 ? top(row) : bottom(row)
+    let z = zc + dir * (reach + req + own)
+    let next = layoutRow(z, j)
+    for (let k = 0; k < 6 && next.length; k++) {
+      const real = dir > 0 ? top(next) : bottom(next)
+      if (real <= own + 1e-6) break
+      own = real
+      z = zc + dir * (reach + req + own)
+      next = layoutRow(z, j)
+    }
+    return { row: next, z }
+  }
+
+  const rows: Item[][] = []
+  const center = layoutRow(origin.z, 0)
+  rows.push(center)
+  for (const dir of [1, -1] as const) {
+    let row = center
+    let zc = origin.z
+    for (let j = dir, n = 0; n < MAX_ADAPTIVE_STEPS; j += dir, n++) {
+      const next = nextRow(row.length ? row : [], zc, j, dir)
+      // fila vacia (el campo no corta en toda la fila): avanza un modulo minimo.
+      zc = next.row.length ? next.z : zc + dir * (minExtent + req)
+      if (dir > 0 ? zc - top(next.row) > sb.maxZ : zc + bottom(next.row) < sb.minZ) break
+      rows.push(next.row)
+      row = next.row
+    }
+  }
+
+  // emision: del origen hacia afuera (el ancla primero), verificando cajas.
+  const items = rows.flat()
+  items.sort(
+    (a, b) =>
+      Math.hypot(a.x - origin.x, a.z - origin.z) -
+      Math.hypot(b.x - origin.x, b.z - origin.z),
+  )
+  const boxes = createBridgeGuard(req, 0)
+  for (const it of items) {
+    if (ctx.out.length >= MAX_ELEMENTS) break
+    if (!pointInBoundary(it.x, it.z, ctx.sheet)) continue
     const box: Shape = {
       points: [
-        [c.x + minX, c.z + minZ],
-        [c.x + maxX, c.z + minZ],
-        [c.x + maxX, c.z + maxZ],
-        [c.x + minX, c.z + maxZ],
+        [it.x + it.box.minX, it.z + it.box.minZ],
+        [it.x + it.box.maxX, it.z + it.box.minZ],
+        [it.x + it.box.maxX, it.z + it.box.maxZ],
+        [it.x + it.box.minX, it.z + it.box.maxZ],
       ],
       closed: true,
     }
     if (!boxes.fits([box])) continue
-    if (emitElement(ctx, guard, pl, local)) boxes.add([box])
+    if (emitElement(ctx, guard, placementAt(it.x, it.z, it.i, it.j), it.local))
+      boxes.add([box])
   }
 }

@@ -284,6 +284,27 @@ src/
   `S` por trazo, cerrados con vertice de cierre + `h`. Sin marco de cama,
   como el .ai. Test de ida y vuelta con pdf.js (`exportLaser.test.ts`):
   xref, tamano de pagina, capas y trazos cerrados.
+- Export JPG (`downloadLaserJpg` / `downloadBedJpg`, exportLaser.ts): imagen
+  para mostrar, no para cortar, en UN color (pedido del usuario): botones
+  "JPG fondo blanco" (dibujo negro) y "JPG fondo negro" (dibujo blanco),
+  sufijo `_fondo-blanco` / `_fondo-negro`. Rasteriza el MISMO SVG en un
+  canvas; `svgForRaster(svg, w, h, fondo)` (puro, testeado) fija 200 ppp con
+  tope de 8000 px por lado, engrosa el trazo a >= 1,5 px (0,1 mm no se
+  veria), pasa todo stroke/fill al color de tinta y RELLENA el grupo
+  `calado` (se leen como agujeros). Respeta la casilla CLO3D.
+- PROBETA RECORTADA (`geometry/laserCrop.ts`, estado `laserCrop` en el store:
+  enabled, centro, ancho, alto, margen): en Exportar, con pieza propia (no
+  probeta fija ni capas), un recuadro punteado arrastrable en LaserView
+  (centro limitado a la caja de la pieza). `cropToSpecimen` corta los
+  trazos del diseno (ya compensados) con `createMarginClip` sobre el
+  recuadro a `marginMm` (los que estan enteros adentro/afuera se resuelven
+  por caja, rapido); contorno = recuadro + kerf/2, al final. Botones
+  "Probeta SVG/DXF/AI/PDF" (`downloadSpecimenCrop`, sin aire), nombre
+  `<archivo>_probeta`.
+- ZIP (`io/zip.ts`, propio, metodo store, nombres UTF-8; Windows lo abre):
+  boton "Empaquetar todo (ZIP)" = `laserBundleFiles` (SVG, DXF, AI, PDF y
+  los dos JPG) de la pieza o la cama + la probeta si esta activa. Respeta
+  CLO3D. Verificado extrayendolo con Expand-Archive de Windows.
 - Export "Para CLO3D" (casilla en LaserPanel, estado local): CLO solo corta
   poligonos cerrados. `io/cloExport.ts` `closeOpenCuts(result, mm)` (import
   dinamico al exportar): cada corte ABIERTO -> ranura cerrada de
@@ -481,21 +502,24 @@ atractores/campo de ninguno de los dos modos.
   paso (`modulePitch`) con la misma formula y se lo pasa al ModuleEditor
   (prop `pitch`, en unidades de la celda de dibujo).
   DENSIDAD ADAPTATIVA (`moduleAdaptive`, casilla, apagada por defecto): sin
-  grilla fija (`packModulesAdaptive`). Candidatos en grilla hexagonal fina
-  (medio paso del modulo mas chico, tope `MAX_ADAPTIVE_CANDIDATES`), de
-  mayor a menor tamano; cada modulo se acepta si su CAJA (girada como se
-  ve) queda a separacion + kerf de las cajas ya colocadas (bridge guard
-  aparte con esas cajas). Cajas y no geometria exacta: asi un chico no se
-  mete en el hueco de una "N" (queda ordenado). Ignora desfase de filas,
-  disposicion radial y booleano (el panel oculta desfase y booleano).
-  Medido: zigzag 47 mm, lejos 0.15, pieza 650x900: grilla 257 cortes ->
-  adaptativa 1565 en ~225 ms. Pedido del usuario: con la grilla fija los
-  modulos chicos (lejos del atractor) quedaban sueltos.
-  ANCLAR AL ATRACTOR (`moduleAnchor`, solo con densidad adaptativa): un
-  modulo centrado EXACTO en cada punto atractor (curvas no anclan), DERECHO
-  (solo `moduleRotationDeg`, sin giro de campo), y el resto ordenado por
-  distancia al ancla mas cercana con la grilla fina alineada a la primera:
-  el patron crece desde el. El giro por el campo se multiplica por
+  grilla fija (`packModulesAdaptive`), POR FILAS como texto compuesto: cada
+  modulo (tamano segun el campo) a separacion + kerf del anterior segun su
+  caja real; cada fila mide lo que su modulo mas alto y la siguiente va a
+  separacion + kerf (su altura se corrige iterando hasta estabilizarse, sin
+  achicar el salto: con una sola correccion quedaba una "costura" de
+  modulos descartados). Todo crece desde un ORIGEN (centro de la pieza, o
+  el ancla): la fila del origen hacia ambos lados, las demas arriba/abajo.
+  Al emitir se verifica de nuevo con un bridge guard de CAJAS. Una version
+  anterior (grilla hexagonal fina + greedy de mayor a menor que rellenaba
+  huecos) se descarto: el usuario la vio "muy desordenada" (filas
+  cortadas, fragmentos sueltos). Ignora desfase de filas, disposicion
+  radial y booleano (el panel oculta desfase y booleano). Pedido original:
+  con la grilla fija los modulos chicos (lejos del atractor) quedaban
+  sueltos.
+  ANCLAR AL ATRACTOR (`moduleAnchor`, solo con densidad adaptativa): el
+  origen de las filas es el PRIMER punto atractor (curvas no anclan): ahi
+  queda un modulo centrado exacto y DERECHO (solo `moduleRotationDeg`, sin
+  giro de campo) y todo crece desde el. El giro por el campo se multiplica por
   `turn` = smoothstep(distancia / radio del punto): 0 en el ancla, 1 al
   llegar al radio (junto al punto la direccion del campo cambia brusco y
   los modulos salian girados en todas direcciones).
