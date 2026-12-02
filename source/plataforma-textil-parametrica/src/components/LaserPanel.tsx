@@ -18,6 +18,7 @@ import {
   hingeAsModule,
   hingeUiParams,
   LAYOUT_UI_PARAMS,
+  GRID_OFFSET_UI_PARAMS,
   MIN_FEATURE_MM,
   RADIAL_UI_PARAMS,
   SHEET_UI_PARAMS,
@@ -178,6 +179,8 @@ export function LaserPanel({
   bed,
   spikeCount,
 }: LaserPanelProps) {
+  const laserGuides = useAppStore((s) => s.laserGuides)
+  const laserSnapGuides = useAppStore((s) => s.laserSnapGuides)
   const laser = useAppStore((s) => s.laser)
   const setParam = useAppStore((s) => s.setLaserParam)
   const setOption = useAppStore((s) => s.setLaserOption)
@@ -492,7 +495,7 @@ export function LaserPanel({
                 ? 'Sin grilla fija: los modulos se acomodan en filas, cada uno a la separacion elegida del anterior segun su tamano. Donde son chicos las filas se juntan y entran muchos mas.'
                 : 'Apagado: grilla fija, con el paso del modulo mas grande.'}
             </p>
-            {laser.moduleAdaptive && (
+            {
               <>
                 <label className="check">
                   <input
@@ -508,14 +511,12 @@ export function LaserPanel({
                     : 'Apagado: las filas crecen desde el centro de la pieza.'}
                 </p>
               </>
-            )}
+            }
           </>
         )}
         {(family === 'module'
           ? FAMILY_UI_PARAMS.module
               .filter((p) => !(laser.moduleProportional && p.key === 'moduleHMm'))
-              // sin grilla fija no hay filas que desfasar.
-              .filter((p) => !(laser.moduleAdaptive && p.key === 'moduleStagger'))
               .map((p) =>
                 laser.moduleProportional && p.key === 'moduleWMm'
                   ? { ...p, label: 'Modulo: tamano' }
@@ -607,14 +608,38 @@ export function LaserPanel({
       )}
 
       {usesField && !imageField && laser.distribution !== 'uniform' ? (
-        <AttractorEditor
-          set={attractorSet}
-          planeSize={editorPlaneSize}
-          hint={
-            'Arrastra un punto en la vista para moverlo. Clic derecho: agrega un punto. ' +
-            'Supr borra el punto seleccionado. Rueda = zoom, doble clic = encuadrar.'
-          }
-        />
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={laserGuides}
+              onChange={(e) => useAppStore.setState({ laserGuides: e.target.checked })}
+            />
+            Mostrar guias de colocacion
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={laserSnapGuides}
+              disabled={!laserGuides}
+              onChange={(e) =>
+                useAppStore.setState({ laserSnapGuides: e.target.checked })
+              }
+            />
+            Ajustar atractores a las guias
+          </label>
+          <p className="hint">
+            Centro y cuartos de la caja de la figura. Las guias no se exportan.
+          </p>
+          <AttractorEditor
+            set={attractorSet}
+            planeSize={editorPlaneSize}
+            hint={
+              'Arrastra un punto en la vista para moverlo. Clic derecho: agrega un punto. ' +
+              'Supr borra el punto seleccionado. Rueda = zoom, doble clic = encuadrar.'
+            }
+          />
+        </>
       ) : null}
 
       {usesField && (
@@ -635,6 +660,25 @@ export function LaserPanel({
                 ))}
               </div>
               {LAYOUT_UI_PARAMS.map(slider)}
+              {laser.layout === 'grid' && GRID_OFFSET_UI_PARAMS.map(slider)}
+              {laser.layout === 'grid' && (
+                <>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={laser.gridFitContour ?? false}
+                      onChange={() => setOption('gridFitContour', !laser.gridFitContour)}
+                    />
+                    Ajustar grilla al contorno
+                  </label>
+                  <p className="hint">
+                    Deforma la grilla y los trazos completos para adaptarlos al contorno
+                    exterior. Los agujeros se conservan como zonas sin corte. En modulos,
+                    usa grilla fija. Las zonas muy comprimidas pueden perder elementos
+                    para respetar la separacion.
+                  </p>
+                </>
+              )}
               {laser.layout === 'radial' && (
                 <>
                   {RADIAL_UI_PARAMS.map(slider)}

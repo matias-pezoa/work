@@ -50,6 +50,7 @@
  * Funciones puras y deterministas.
  */
 import * as THREE from 'three'
+import { createContourWarp } from './contourWarp'
 import { clamp, DEG2RAD, lerp } from '../utils/params'
 import type { NumberParam } from '../utils/params'
 import { mmToThree, threeToMm } from '../utils/units'
@@ -243,6 +244,9 @@ export interface LaserParams {
   layout: LaserLayout
   /** Rotacion global de la grilla, o fase de los anillos en radial. */
   rotationDeg: number
+  gridOffsetXMm: number
+  gridOffsetYMm: number
+  gridFitContour: boolean
   /** Centro de los anillos / de la simetria, desplazado desde el centro de la pieza. */
   centerXMm: number
   centerZMm: number
@@ -390,6 +394,9 @@ export const DEFAULT_LASER: LaserParams = {
 
   layout: 'grid',
   rotationDeg: 0,
+  gridOffsetXMm: 0,
+  gridOffsetYMm: 0,
+  gridFitContour: false,
   centerXMm: 0,
   centerZMm: 0,
   radialStartMm: 10,
@@ -1129,6 +1136,27 @@ export const LAYOUT_UI_PARAMS: readonly LaserParam[] = [
   },
 ]
 
+export const GRID_OFFSET_UI_PARAMS: readonly LaserParam[] = [
+  {
+    key: 'gridOffsetXMm',
+    label: 'Desfase X',
+    min: -400,
+    max: 400,
+    step: 0.5,
+    default: 0,
+    unit: 'mm',
+  },
+  {
+    key: 'gridOffsetYMm',
+    label: 'Desfase Y',
+    min: -400,
+    max: 400,
+    step: 0.5,
+    default: 0,
+    unit: 'mm',
+  },
+]
+
 export const RADIAL_UI_PARAMS: readonly LaserParam[] = [
   {
     key: 'radialStartMm',
@@ -1545,9 +1573,19 @@ function cutWeight(ctx: Ctx, value: number): number | null {
 
 function layoutOptions(ctx: Ctx): LayoutOptions {
   const p = ctx.params
+  const anchor =
+    p.family === 'module' && p.moduleAnchor
+      ? ctx.attractors.find((a) => a.kind === 'point')
+      : undefined
+  const center: Vec2 = anchor
+    ? [threeToMm(anchor.position.x), threeToMm(anchor.position.z)]
+    : ctx.center
   return {
     layout: p.layout,
-    center: ctx.center,
+    center:
+      p.layout === 'grid'
+        ? [center[0] + (p.gridOffsetXMm ?? 0), center[1] + (p.gridOffsetYMm ?? 0)]
+        : center,
     rotationDeg: p.rotationDeg,
     radialStartMm: p.radialStartMm,
     radialSectors: p.radialSectors,
@@ -1564,8 +1602,37 @@ function forEachElement(
   lattice: Lattice,
   fn: (pl: Placement, f: FieldAt) => void,
 ): void {
-  forEachPlacement(polygonBounds(ctx.sheet.outer), lattice, layoutOptions(ctx), (pl) => {
+  const bounds = polygonBounds(ctx.sheet.outer)
+  const warp =
+    ctx.params.layout === 'grid' && ctx.params.gridFitContour
+      ? createContourWarp(ctx.sheet.outer)
+      : null
+  forEachPlacement(bounds, lattice, layoutOptions(ctx), (source) => {
     if (ctx.out.length >= MAX_ELEMENTS) return false
+    let pl = source
+    if (warp) {
+      if (
+        source.x < bounds.minX ||
+        source.x > bounds.maxX ||
+        source.z < bounds.minZ ||
+        source.z > bounds.maxZ
+      )
+        return
+      const [x, z] = warp(source.x, source.z)
+      const tangent = source.map(0.01, 0)
+      const q = warp(tangent[0], tangent[1])
+      pl = {
+        ...source,
+        x,
+        z,
+        warped: true,
+        angle: Math.atan2(q[1] - z, q[0] - x),
+        map: (lx, lz) => {
+          const p = source.map(lx, lz)
+          return warp(p[0], p[1])
+        },
+      }
+    }
     if (!pointInBoundary(pl.x, pl.z, ctx.sheet)) return
     fn(pl, fieldAt(ctx, pl.x, pl.z))
   })
@@ -2206,7 +2273,7 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
     return rotateShapes(local, angle)
   }
 
-  if (p.moduleAdaptive) {
+  if (p.moduleAdaptive && !(p.layout === 'grid' && p.gridFitContour)) {
     const baseW = prop ? S : Math.max(p.moduleWMm, MIN_FEATURE_MM)
     const baseH = prop ? S : Math.max(p.moduleHMm, MIN_FEATURE_MM)
     // extension real mas chica que puede tomar un modulo (fija la grilla fina).
@@ -2262,12 +2329,26 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
     const t = cutWeight(ctx, f.value)
     if (t === null) return
     const k = sizeAt(t)
+    const anchor = p.moduleAnchor
+      ? ctx.attractors.find((a) => a.kind === 'point')
+      : undefined
+    const u = anchor
+      ? clamp(
+          Math.hypot(
+            pl.x - threeToMm(anchor.position.x),
+            pl.z - threeToMm(anchor.position.z),
+          ) / Math.max(threeToMm(anchor.radius), 1e-6),
+          0,
+          1,
+        )
+      : 1
+    const turn = u * u * (3 - 2 * u)
     let local = shapeAt(
       prop ? S * k : (pl.cellW - req) * k,
       prop ? S * k : (pl.cellH - req) * k,
       pl.i,
       pl.j,
-      p.moduleRotationDeg * DEG2RAD + fieldAngleLocal(ctx, pl, f),
+      p.moduleRotationDeg * DEG2RAD + turn * fieldAngleLocal(ctx, pl, f),
     )
     if (!local) return
     if (overlap) {
@@ -2349,7 +2430,10 @@ function packModulesAdaptive(
 ): void {
   const sb = polygonBounds(ctx.sheet.outer)
   const anchor = anchors[0]
-  const origin = anchor ?? { x: (sb.minX + sb.maxX) / 2, z: (sb.minZ + sb.maxZ) / 2 }
+  const origin = {
+    x: (anchor?.x ?? ctx.center[0]) + (ctx.params.gridOffsetXMm ?? 0),
+    z: (anchor?.z ?? ctx.center[1]) + (ctx.params.gridOffsetYMm ?? 0),
+  }
   // giro por el campo: 0 en el ancla (modulo derecho), completo al llegar a su radio.
   const turnAt = (x: number, z: number) => {
     if (!anchor) return 1
@@ -2406,10 +2490,15 @@ function packModulesAdaptive(
   /** Arma una fila centrada en `zc`: desde el origen hacia la derecha y la izquierda. */
   const layoutRow = (zc: number, j: number): Item[] => {
     const items: Item[] = []
-    const first = make(origin.x, zc, 0, j)
-    let right = origin.x + (first ? first.box.maxX : minExtent / 2)
-    let left = origin.x + (first ? first.box.minX : -minExtent / 2)
-    if (first) items.push({ x: origin.x, z: zc, i: 0, j, ...first })
+    const reference = make(origin.x, zc, 0, j)
+    const pitch = (reference ? reference.box.maxX - reference.box.minX : minExtent) + req
+    const rowX =
+      origin.x +
+      (Math.abs(j) % 2 === 1 ? clamp(ctx.params.moduleStagger, 0, 1) * pitch : 0)
+    const first = make(rowX, zc, 0, j)
+    let right = rowX + (first ? first.box.maxX : minExtent / 2)
+    let left = rowX + (first ? first.box.minX : -minExtent / 2)
+    if (first) items.push({ x: rowX, z: zc, i: 0, j, ...first })
     for (const dir of [1, -1] as const) {
       let guess = first ? first.box.maxX - first.box.minX : minExtent
       for (let i = dir, n = 0; n < MAX_ADAPTIVE_STEPS; i += dir, n++) {

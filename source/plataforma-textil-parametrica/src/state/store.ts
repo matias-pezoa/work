@@ -139,6 +139,8 @@ export interface AppState {
   laserImage: ImportedImage | null
   laserPiece: LaserPiece
   laserCrop: LaserCropState
+  laserGuides: boolean
+  laserSnapGuides: boolean
   /** Apellido de quien corta: va en el nombre de archivo (`apellido_probeta_NN`). */
   specimenSurname: string
   specimenNumber: number
@@ -320,6 +322,8 @@ export const useAppStore = create<AppState>((set) => ({
   laserImage: null,
   laserPiece: 'specimen',
   laserCrop: { ...DEFAULT_CROP },
+  laserGuides: false,
+  laserSnapGuides: false,
   specimenSurname: '',
   specimenNumber: 1,
   selectedPointIndex: null,
@@ -566,6 +570,8 @@ export const useAppStore = create<AppState>((set) => ({
       laserImage: null,
       laserPiece: 'specimen',
       laserCrop: { ...DEFAULT_CROP },
+      laserGuides: false,
+      laserSnapGuides: false,
       specimenNumber: 1,
       selectedPointIndex: null,
       gizmoMode: 'translate',

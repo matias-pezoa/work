@@ -61,6 +61,15 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
   const [center, setCenter] = useState<Vec2 | null>(null)
 
   const laser = useAppStore((s) => s.laser)
+  const guides = useAppStore((s) => s.laserGuides)
+  const snapGuides = useAppStore((s) => s.laserSnapGuides)
+  const guideBounds = polygonBounds(result.sheet.outer)
+  const guideX = [0.25, 0.5, 0.75].map(
+    (t) => guideBounds.minX + t * (guideBounds.maxX - guideBounds.minX),
+  )
+  const guideY = [0.25, 0.5, 0.75].map(
+    (t) => guideBounds.minZ + t * (guideBounds.maxZ - guideBounds.minZ),
+  )
   const setLaserParam = useAppStore((s) => s.setLaserParam)
   const crop = useAppStore((s) => s.laserCrop)
   const setCrop = useAppStore((s) => s.setLaserCrop)
@@ -93,6 +102,16 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
   const vbW = fitW / zoom
   const vbH = (vbW * size.h) / size.w
   const mmPerPx = vbW / size.w
+  const snapPoint = (p: Vec2): Vec2 => {
+    if (!guides || !snapGuides) return p
+    const near = (value: number, lines: number[]) => {
+      const closest = lines.reduce((a, b) =>
+        Math.abs(b - value) < Math.abs(a - value) ? b : a,
+      )
+      return Math.abs(closest - value) <= 8 * mmPerPx ? closest : value
+    }
+    return [near(p[0], guideX), near(p[1], guideY)]
+  }
 
   useEffect(() => {
     const svg = svgRef.current
@@ -174,7 +193,7 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
     }
     const a = attractors?.find((at) => at.id === d.id)
     if (!a) return
-    const [x, z] = toMm(e.clientX, e.clientY)
+    const [x, z] = snapPoint(toMm(e.clientX, e.clientY))
     const p = new THREE.Vector3(mmToThree(x), 0, mmToThree(z))
     if (a.kind === 'point') set?.update(a.id, { position: p })
     else set?.update(a.id, { points: a.points.map((q, i) => (i === d.index ? p : q)) })
@@ -232,7 +251,7 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
       onContextMenu={(e) => {
         e.preventDefault()
         if (!set) return
-        const [x, z] = toMm(e.clientX, e.clientY)
+        const [x, z] = snapPoint(toMm(e.clientX, e.clientY))
         addAtPoint(set, new THREE.Vector3(mmToThree(x), 0, mmToThree(z)), 0)
       }}
       onDoubleClick={() => {
@@ -290,6 +309,56 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
           {l.text}
         </text>
       ))}
+
+      {guides && set && frames.length === 0 && (
+        <g
+          pointerEvents="none"
+          fill="none"
+          stroke="#55d9ef"
+          vectorEffect="non-scaling-stroke"
+        >
+          {guideX.map((x, i) => (
+            <line
+              key={`x${i}`}
+              x1={x}
+              x2={x}
+              y1={guideBounds.minZ}
+              y2={guideBounds.maxZ}
+              strokeWidth={i === 1 ? 1.3 : 0.7}
+              strokeDasharray={i === 1 ? '8 4' : '3 5'}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {guideY.map((y, i) => (
+            <line
+              key={`y${i}`}
+              y1={y}
+              y2={y}
+              x1={guideBounds.minX}
+              x2={guideBounds.maxX}
+              strokeWidth={i === 1 ? 1.3 : 0.7}
+              strokeDasharray={i === 1 ? '8 4' : '3 5'}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          <circle
+            cx={guideX[1]}
+            cy={guideY[1]}
+            r={5 * mmPerPx}
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+          />
+          <text
+            x={guideX[1] + 9 * mmPerPx}
+            y={guideY[1] - 9 * mmPerPx}
+            fill="#55d9ef"
+            stroke="none"
+            fontSize={11 * mmPerPx}
+          >
+            Centro
+          </text>
+        </g>
+      )}
 
       {ghosts.map((a) =>
         a.kind === 'point' ? (

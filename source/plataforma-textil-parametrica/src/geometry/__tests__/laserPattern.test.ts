@@ -276,3 +276,51 @@ describe('muestrario', () => {
     expect(sheet.cards).toBe(Object.keys(HINGE_LABELS).length)
   })
 })
+
+describe('desfase de grilla', () => {
+  it('desplaza el patron en ambos ejes y no modifica la disposicion radial', () => {
+    const base = params({ family: 'perforation', distribution: 'uniform' })
+    const original = buildLaserCut([], base)
+    const shifted = buildLaserCut([], { ...base, gridOffsetXMm: 2, gridOffsetYMm: -3 })
+    expect(shifted.paths).not.toEqual(original.paths)
+    const radial = { ...base, layout: 'radial' as const }
+    expect(
+      buildLaserCut([], { ...radial, gridOffsetXMm: 2, gridOffsetYMm: -3 }).paths,
+    ).toEqual(buildLaserCut([], radial).paths)
+  })
+})
+
+describe('opciones del modulo en ambas densidades', () => {
+  it('aplica el desfase de filas con densidad adaptativa', () => {
+    const base = params({
+      family: 'module',
+      distribution: 'uniform',
+      moduleAdaptive: true,
+      moduleStagger: 0,
+    })
+    const a = buildLaserCut([], base)
+    const b = buildLaserCut([], { ...base, moduleStagger: 0.5 })
+    expect(a.paths.length).toBeGreaterThan(1)
+    expect(b.paths.length).toBeGreaterThan(1)
+    expect(b.paths).not.toEqual(a.paths)
+  })
+  it('ancla la grilla fija al primer atractor puntual', () => {
+    const att = [
+      createAttractor(new THREE.Vector3(0.37, 0, 0.23), {
+        radius: 14,
+        strength: 1,
+        falloff: 'linear',
+      }),
+    ]
+    const base = params({
+      family: 'module',
+      distribution: 'uniform',
+      moduleAdaptive: false,
+      moduleAnchor: false,
+    })
+    const a = buildLaserCut(att, base)
+    const b = buildLaserCut(att, { ...base, moduleAnchor: true })
+    expect(b.paths.length).toBeGreaterThan(1)
+    expect(b.paths).not.toEqual(a.paths)
+  })
+})
