@@ -305,6 +305,8 @@ export interface LaserParams {
    * paso = tamano + separacion (+ kerf). Nunca menos que el puente minimo.
    */
   moduleGapMm: number
+  moduleGapYMm: number
+  moduleSeparateGaps: boolean
   /**
    * Solapes (modulo girado o "Tamano" > 1): true = se recortan en forma
    * booleana contra los ya colocados, dejando la separacion (moduleBoolean.ts);
@@ -438,6 +440,8 @@ export const DEFAULT_LASER: LaserParams = {
   moduleHMm: 11,
   moduleStagger: 0.5,
   moduleGapMm: 3,
+  moduleGapYMm: 3,
+  moduleSeparateGaps: false,
   moduleBoolean: false,
   moduleProportional: false,
   moduleAdaptive: false,
@@ -757,7 +761,16 @@ export const FAMILY_UI_PARAMS: Record<LaserFamily, readonly LaserParam[]> = {
     },
     {
       key: 'moduleGapMm',
-      label: 'Separacion entre modulos',
+      label: 'Separacion horizontal',
+      min: 0,
+      max: 40,
+      step: 0.5,
+      default: 3,
+      unit: 'mm',
+    },
+    {
+      key: 'moduleGapYMm',
+      label: 'Separacion vertical',
       min: 0,
       max: 40,
       step: 0.5,
@@ -2229,7 +2242,9 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   // ABRE con ella: paso = tamano del modulo + separacion (modulos mas chicos
   // o separacion menor = mas modulos en la pieza).
   const gap = Math.max(p.moduleGapMm, ctx.bridge)
-  const req = gap + ctx.kerf
+  const reqX = gap + ctx.kerf
+  const gapY = Math.max(p.moduleSeparateGaps ? p.moduleGapYMm : p.moduleGapMm, ctx.bridge)
+  const reqY = gapY + ctx.kerf
   // proporcional: el dibujo se escala IGUAL en ambos ejes (lado de la celda
   // de dibujo = moduleWMm) y la grilla se ajusta a su caja real, asi la
   // separacion vale en las dos direcciones sin deformar la geometria.
@@ -2239,11 +2254,11 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   const prop = p.moduleProportional
   const center: Vec2 = prop ? [(mb.minX + mb.maxX) / 2, (mb.minZ + mb.maxZ) / 2] : [0, 0]
   const lattice: Lattice = {
-    w: (prop ? Math.max(S * (mb.maxX - mb.minX), MIN_FEATURE_MM) : S) + req,
+    w: (prop ? Math.max(S * (mb.maxX - mb.minX), MIN_FEATURE_MM) : S) + reqX,
     h:
       (prop
         ? Math.max(S * (mb.maxZ - mb.minZ), MIN_FEATURE_MM)
-        : Math.max(p.moduleHMm, MIN_FEATURE_MM)) + req,
+        : Math.max(p.moduleHMm, MIN_FEATURE_MM)) + reqY,
     stagger: clamp(p.moduleStagger, 0, 1),
   }
   // hasta 2x: mas grande que su lugar solapa con el vecino (booleano o se achica).
@@ -2304,7 +2319,8 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
     packModulesAdaptive(
       ctx,
       guard,
-      req,
+      reqX,
+      reqY,
       minExtent,
       (t, i, j, pl, f, turn) =>
         shapeAt(
@@ -2321,7 +2337,9 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
 
   // solapes (p. ej. al girar): recorte booleano contra lo ya colocado, o
   // achicar el modulo hasta que vuelva a entrar en su lugar.
-  const overlap = p.moduleBoolean ? createOverlapClipper(gap, ctx.kerf) : null
+  const overlap = p.moduleBoolean
+    ? createOverlapClipper(Math.min(gap, gapY), ctx.kerf)
+    : null
   const adjust = overlap
     ? (designed: Shape[]) => overlap.clip(designed, MIN_FEATURE_MM)
     : undefined
@@ -2344,8 +2362,8 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
       : 1
     const turn = u * u * (3 - 2 * u)
     let local = shapeAt(
-      prop ? S * k : (pl.cellW - req) * k,
-      prop ? S * k : (pl.cellH - req) * k,
+      prop ? S * k : (pl.cellW - reqX) * k,
+      prop ? S * k : (pl.cellH - reqY) * k,
       pl.i,
       pl.j,
       p.moduleRotationDeg * DEG2RAD + turn * fieldAngleLocal(ctx, pl, f),
@@ -2367,8 +2385,8 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
       }
     const fit = Math.min(
       1,
-      hx > 0 ? (pl.cellW - req) / (2 * hx) : 1,
-      hz > 0 ? (pl.cellH - req) / (2 * hz) : 1,
+      hx > 0 ? (pl.cellW - reqX) / (2 * hx) : 1,
+      hz > 0 ? (pl.cellH - reqY) / (2 * hz) : 1,
     )
     if (fit < 1) {
       if (Math.max(hx, hz) * 2 * fit < MIN_FEATURE_MM) {
@@ -2414,7 +2432,8 @@ interface LocalBox {
 function packModulesAdaptive(
   ctx: Ctx,
   guard: BridgeGuard,
-  req: number,
+  reqX: number,
+  reqY: number,
   minExtent: number,
   /** `turn` (0..1): cuanto del giro por el campo aplicar (anclas: 0 en el punto). */
   build: (
@@ -2491,7 +2510,7 @@ function packModulesAdaptive(
   const layoutRow = (zc: number, j: number): Item[] => {
     const items: Item[] = []
     const reference = make(origin.x, zc, 0, j)
-    const pitch = (reference ? reference.box.maxX - reference.box.minX : minExtent) + req
+    const pitch = (reference ? reference.box.maxX - reference.box.minX : minExtent) + reqX
     const rowX =
       origin.x +
       (Math.abs(j) % 2 === 1 ? clamp(ctx.params.moduleStagger, 0, 1) * pitch : 0)
@@ -2502,7 +2521,7 @@ function packModulesAdaptive(
     for (const dir of [1, -1] as const) {
       let guess = first ? first.box.maxX - first.box.minX : minExtent
       for (let i = dir, n = 0; n < MAX_ADAPTIVE_STEPS; i += dir, n++) {
-        const edge = dir > 0 ? right + req : left - req
+        const edge = dir > 0 ? right + reqX : left - reqX
         if (dir > 0 ? edge > sb.maxX : edge < sb.minX) break
         // el tamano depende de donde cae el modulo: se estima y se corrige una vez.
         const est = make(edge + (dir * guess) / 2, zc, i, j)
@@ -2533,13 +2552,13 @@ function packModulesAdaptive(
   const nextRow = (row: Item[], zc: number, j: number, dir: 1 | -1) => {
     const reach = dir > 0 ? bottom(row) : top(row)
     let own = dir > 0 ? top(row) : bottom(row)
-    let z = zc + dir * (reach + req + own)
+    let z = zc + dir * (reach + reqY + own)
     let next = layoutRow(z, j)
     for (let k = 0; k < 6 && next.length; k++) {
       const real = dir > 0 ? top(next) : bottom(next)
       if (real <= own + 1e-6) break
       own = real
-      z = zc + dir * (reach + req + own)
+      z = zc + dir * (reach + reqY + own)
       next = layoutRow(z, j)
     }
     return { row: next, z }
@@ -2554,7 +2573,7 @@ function packModulesAdaptive(
     for (let j = dir, n = 0; n < MAX_ADAPTIVE_STEPS; j += dir, n++) {
       const next = nextRow(row.length ? row : [], zc, j, dir)
       // fila vacia (el campo no corta en toda la fila): avanza un modulo minimo.
-      zc = next.row.length ? next.z : zc + dir * (minExtent + req)
+      zc = next.row.length ? next.z : zc + dir * (minExtent + reqY)
       if (dir > 0 ? zc - top(next.row) > sb.maxZ : zc + bottom(next.row) < sb.minZ) break
       rows.push(next.row)
       row = next.row
@@ -2568,7 +2587,7 @@ function packModulesAdaptive(
       Math.hypot(a.x - origin.x, a.z - origin.z) -
       Math.hypot(b.x - origin.x, b.z - origin.z),
   )
-  const boxes = createBridgeGuard(req, 0)
+  const boxes = createBridgeGuard(Math.min(reqX, reqY), 0)
   for (const it of items) {
     if (ctx.out.length >= MAX_ELEMENTS) break
     if (!pointInBoundary(it.x, it.z, ctx.sheet)) continue

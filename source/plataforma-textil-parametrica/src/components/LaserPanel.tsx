@@ -237,7 +237,11 @@ export function LaserPanel({
     <ParamSlider
       key={p.key}
       param={p}
-      value={laser[p.key]}
+      value={
+        p.key === 'moduleGapYMm' && !laser.moduleSeparateGaps
+          ? laser.moduleGapMm
+          : laser[p.key]
+      }
       onChange={(v) => setParam(p.key, v)}
     />
   )

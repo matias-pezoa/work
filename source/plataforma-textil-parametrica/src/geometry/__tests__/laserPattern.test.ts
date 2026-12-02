@@ -324,3 +324,37 @@ describe('opciones del modulo en ambas densidades', () => {
     expect(b.paths).not.toEqual(a.paths)
   })
 })
+
+describe('separacion independiente de modulos', () => {
+  for (const adaptive of [false, true]) {
+    it('controla ambos ejes con densidad adaptativa ' + adaptive, () => {
+      const base = params({
+        family: 'module',
+        distribution: 'uniform',
+        moduleAdaptive: adaptive,
+        moduleSeparateGaps: true,
+        moduleGapMm: 3,
+        moduleGapYMm: 3,
+        moduleStagger: 0,
+        moduleSizeFar: 1,
+        moduleSizeNear: 1,
+      })
+      const cuts = (p: LaserParams) =>
+        buildLaserCut([], p).paths.filter((p) => p.layer !== 'contorno')
+      const centers = (paths: ReturnType<typeof cuts>, axis: 0 | 1) =>
+        new Set(
+          paths.map((p) => {
+            const values = p.points.map((q) => q[axis])
+            return ((Math.min(...values) + Math.max(...values)) / 2).toFixed(3)
+          }),
+        )
+      const original = cuts(base)
+      const horizontal = cuts({ ...base, moduleGapMm: 18 })
+      const vertical = cuts({ ...base, moduleGapYMm: 18 })
+      expect(horizontal.length).toBeLessThan(original.length)
+      expect(vertical.length).toBeLessThan(original.length)
+      expect(centers(horizontal, 1)).toEqual(centers(original, 1))
+      expect(centers(vertical, 0)).toEqual(centers(original, 0))
+    })
+  }
+})

@@ -427,7 +427,17 @@ export const useAppStore = create<AppState>((set) => ({
       selectedPointIndex: selectedWaveAttractorId ? pointIndex : null,
     }),
 
-  setLaserParam: (key, value) => set((s) => ({ laser: { ...s.laser, [key]: value } })),
+  setLaserParam: (key, value) =>
+    set((s) => ({
+      laser: {
+        ...s.laser,
+        ...(key === 'moduleGapMm' && !s.laser.moduleSeparateGaps
+          ? { moduleSeparateGaps: true, moduleGapYMm: s.laser.moduleGapMm }
+          : {}),
+        ...(key === 'moduleGapYMm' ? { moduleSeparateGaps: true } : {}),
+        [key]: value,
+      },
+    })),
 
   setLaserOption: (key, value) => set((s) => ({ laser: { ...s.laser, [key]: value } })),
 
