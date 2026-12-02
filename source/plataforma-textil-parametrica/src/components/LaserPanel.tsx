@@ -257,6 +257,26 @@ export function LaserPanel({
           {laser.edgeMarginMm < marginFloorMm &&
             ` Minimo real: ${marginFloorMm.toFixed(1)} mm (el puente de material, para que ningun calado corte el borde).`}
         </p>
+        {family !== 'footprint' && family !== 'layers' && (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={laser.edgeClip}
+                onChange={() => setOption('edgeClip', !laser.edgeClip)}
+              />
+              Recortar en el margen (no eliminar)
+            </label>
+            <p className="hint">
+              {laser.edgeClip
+                ? 'Los modulos que cruzan el margen se recortan justo en su linea: el patron llega hasta el margen sin pasarlo.'
+                : 'Apagado: un modulo que cruza el margen se elimina completo.'}
+              {laser.edgeClip &&
+                result.clippedByEdge > 0 &&
+                ` ${result.clippedByEdge} recortado(s).`}
+            </p>
+          </>
+        )}
       </section>
 
       <section>
@@ -339,8 +359,9 @@ export function LaserPanel({
         {family === 'module' && (
           <ModuleEditor
             module={laser.module}
-            cellW={laser.moduleCellWMm}
-            cellH={laser.moduleCellHMm}
+            cellW={laser.moduleWMm}
+            cellH={laser.moduleHMm}
+            gapMm={Math.max(laser.moduleGapMm, result.bridgeMm) + laser.kerfMm}
             stagger={laser.moduleStagger}
             onChange={(m) => setOption('module', m)}
             onFromHinge={() => setOption('module', hingeAsModule(laser))}
@@ -348,6 +369,26 @@ export function LaserPanel({
         )}
 
         {FAMILY_UI_PARAMS[family].map(slider)}
+        {family === 'module' && (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={laser.moduleBoolean}
+                onChange={() => setOption('moduleBoolean', !laser.moduleBoolean)}
+              />
+              Recortar solapes (booleano)
+            </label>
+            <p className="hint">
+              {laser.moduleBoolean
+                ? 'Si un modulo choca con otro (girado o con "Tamano" mayor a 1), se le resta la zona a menos de la separacion: entre ambos queda siempre la separacion.'
+                : 'Apagado: un modulo que chocaria con su vecino se achica hasta entrar en su lugar.'}
+              {laser.moduleBoolean &&
+                result.clippedByOverlap > 0 &&
+                ` ${result.clippedByOverlap} recortado(s).`}
+            </p>
+          </>
+        )}
 
         {family === 'image' && (
           <>

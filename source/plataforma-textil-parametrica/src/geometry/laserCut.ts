@@ -104,6 +104,8 @@ import {
   type ImageSampler,
   type LaserBitmap,
 } from './laserImage'
+import { createMarginClip, type MarginClip } from './marginClip'
+import { createOverlapClipper } from './moduleBoolean'
 
 /** Piso absoluto del puente de material entre cortes, en mm. */
 export const MIN_BRIDGE_MM = 1
@@ -228,6 +230,12 @@ export interface LaserParams {
    * el puente se sigue calculando con el kerf real.
    */
   kerfCompensation: boolean
+  /**
+   * Margen al borde como mascara de recorte: un elemento que lo cruza se
+   * RECORTA en la linea del margen (marginClip.ts) en vez de descartarse
+   * entero. No aplica a la huella de puas (cada calado calza con una pua).
+   */
+  edgeClip: boolean
 
   // --- disposicion (familias por elementos) y simetria del campo ---
   layout: LaserLayout
@@ -281,10 +289,22 @@ export interface LaserParams {
 
   // --- modulo personalizado ---
   module: LaserModule
-  moduleCellWMm: number
-  moduleCellHMm: number
-  /** Desfase de filas impares, en fraccion de la celda (0.5 = ladrillo). */
+  /** Tamano del modulo (a "Tamano" = 1), mm. El paso de la grilla sale de aca. */
+  moduleWMm: number
+  moduleHMm: number
+  /** Desfase de filas impares, en fraccion del paso (0.5 = ladrillo). */
   moduleStagger: number
+  /**
+   * Material libre entre modulos vecinos (mm). La grilla se abre con ella:
+   * paso = tamano + separacion (+ kerf). Nunca menos que el puente minimo.
+   */
+  moduleGapMm: number
+  /**
+   * Solapes (modulo girado o "Tamano" > 1): true = se recortan en forma
+   * booleana contra los ya colocados, dejando la separacion (moduleBoolean.ts);
+   * false = el modulo se achica hasta volver a entrar en su lugar.
+   */
+  moduleBoolean: boolean
   moduleSizeFar: number
   moduleSizeNear: number
   moduleRotationDeg: number
@@ -345,6 +365,7 @@ export const DEFAULT_LASER: LaserParams = {
   alignToField: true,
   distribution: 'field',
   kerfCompensation: true,
+  edgeClip: false,
 
   layout: 'grid',
   rotationDeg: 0,
@@ -385,9 +406,11 @@ export const DEFAULT_LASER: LaserParams = {
   hingeWaves: 1,
 
   module: DEFAULT_MODULE,
-  moduleCellWMm: 16,
-  moduleCellHMm: 14,
+  moduleWMm: 13,
+  moduleHMm: 11,
   moduleStagger: 0.5,
+  moduleGapMm: 3,
+  moduleBoolean: false,
   moduleSizeFar: 0.4,
   moduleSizeNear: 1,
   moduleRotationDeg: 0,
@@ -675,21 +698,21 @@ export const FAMILY_UI_PARAMS: Record<LaserFamily, readonly LaserParam[]> = {
   layers: [],
   module: [
     {
-      key: 'moduleCellWMm',
-      label: 'Celda: ancho',
-      min: 4,
+      key: 'moduleWMm',
+      label: 'Modulo: ancho',
+      min: 1,
       max: 80,
       step: 0.5,
-      default: 16,
+      default: 13,
       unit: 'mm',
     },
     {
-      key: 'moduleCellHMm',
-      label: 'Celda: alto',
-      min: 4,
+      key: 'moduleHMm',
+      label: 'Modulo: alto',
+      min: 1,
       max: 80,
       step: 0.5,
-      default: 14,
+      default: 11,
       unit: 'mm',
     },
     {
@@ -699,25 +722,34 @@ export const FAMILY_UI_PARAMS: Record<LaserFamily, readonly LaserParam[]> = {
       max: 1,
       step: 0.05,
       default: 0.5,
-      unit: 'x celda',
+      unit: 'x paso',
+    },
+    {
+      key: 'moduleGapMm',
+      label: 'Separacion entre modulos',
+      min: 0,
+      max: 40,
+      step: 0.5,
+      default: 3,
+      unit: 'mm',
     },
     {
       key: 'moduleSizeFar',
       label: 'Tamano lejos',
       min: 0,
-      max: 1,
+      max: 2,
       step: 0.01,
       default: 0.4,
-      unit: 'x celda',
+      unit: 'x modulo',
     },
     {
       key: 'moduleSizeNear',
       label: 'Tamano cerca',
       min: 0,
-      max: 1,
+      max: 2,
       step: 0.01,
       default: 1,
-      unit: 'x celda',
+      unit: 'x modulo',
     },
     {
       key: 'moduleRotationDeg',
@@ -1154,6 +1186,10 @@ export interface LaserCutResult {
   cortes: number
   /** Elementos descartados por quedar demasiado cerca del borde. */
   rejectedByEdge: number
+  /** Elementos recortados en la linea del margen (opcion `edgeClip`). */
+  clippedByEdge: number
+  /** Modulos recortados en forma booleana contra un vecino (`moduleBoolean`). */
+  clippedByOverlap: number
   /** Elementos descartados por violar el puente minimo con un vecino (solo huella). */
   rejectedByBridge: number
   /** Elementos que no se generaron por ser menores que el rasgo minimo. */
@@ -1194,8 +1230,13 @@ interface Ctx {
   image: ImageSampler | null
   /** true: la oscuridad de la imagen reemplaza al campo de atractores. */
   imageField: boolean
+  /** Mascara de recorte del margen (null: lo que cruza el margen se descarta). */
+  clip: MarginClip | null
   stats: {
     rejectedByEdge: number
+    /** Elementos que cruzaban el margen y se recortaron (con `edgeClip`). */
+    clippedByEdge: number
+    clippedByOverlap: number
     rejectedByBridge: number
     skippedBySize: number
     limitedByBridge: number
@@ -1230,6 +1271,7 @@ export function buildLaserCut(
           x: mmToThree(center[0]),
           z: mmToThree(center[1]),
         })
+  const margin = Math.max(params.edgeMarginMm, bridge + kerf / 2)
   const ctx: Ctx = {
     params,
     attractors: fieldAttractors,
@@ -1238,14 +1280,20 @@ export function buildLaserCut(
     kerf,
     comp,
     bridge,
-    margin: Math.max(params.edgeMarginMm, bridge + kerf / 2),
+    margin,
     out: [],
     pieces: [],
     labels: [],
     image,
     imageField,
+    clip:
+      params.edgeClip && params.family !== 'footprint'
+        ? createMarginClip(sheet, margin)
+        : null,
     stats: {
       rejectedByEdge: 0,
+      clippedByEdge: 0,
+      clippedByOverlap: 0,
       rejectedByBridge: 0,
       skippedBySize: 0,
       limitedByBridge: 0,
@@ -1508,17 +1556,42 @@ function fieldAngleLocal(ctx: Ctx, pl: Placement, f: FieldAt): number {
  * Lleva un elemento (trazos locales) a la pieza: verifica margen al borde y
  * puente contra lo ya aceptado, y emite los trazos compensados por kerf
  * (cerrados -> calado hacia adentro; abiertos -> corte acortado en los extremos).
+ * `adjust` (opcional) transforma el elemento ya ubicado antes de esos
+ * controles (recorte booleano de solapes del modulo). Devuelve lo que se
+ * emitio (en coordenadas disenadas), o null si el elemento no entro.
  */
-function emitElement(ctx: Ctx, guard: BridgeGuard, pl: Placement, local: Shape[]): void {
-  const designed = placeShapes(local, pl)
-  if (designed.length === 0) return
+function emitElement(
+  ctx: Ctx,
+  guard: BridgeGuard,
+  pl: Placement,
+  local: Shape[],
+  adjust?: (designed: Shape[]) => Shape[],
+): Shape[] | null {
+  const placed = placeShapes(local, pl)
+  let designed = placed
+  if (adjust && placed.length) {
+    designed = adjust(placed)
+    if (designed.length === 0) {
+      ctx.stats.rejectedByBridge++
+      return null
+    }
+    // el recorte devuelve los mismos objetos si no toco nada.
+    if (designed.length !== placed.length || designed.some((s, k) => s !== placed[k]))
+      ctx.stats.clippedByOverlap++
+  }
+  if (designed.length === 0) return null
   if (!designed.every((s) => fits(ctx, s.points))) {
-    ctx.stats.rejectedByEdge++
-    return
+    // con la mascara activa, lo que cruza el margen se recorta en su linea.
+    designed = ctx.clip ? ctx.clip.clip(designed, MIN_FEATURE_MM) : []
+    if (designed.length === 0) {
+      ctx.stats.rejectedByEdge++
+      return null
+    }
+    ctx.stats.clippedByEdge++
   }
   if (!guard.fits(designed)) {
     ctx.stats.rejectedByBridge++
-    return
+    return null
   }
   guard.add(designed)
   for (const s of designed) {
@@ -1550,6 +1623,7 @@ function emitElement(ctx: Ctx, guard: BridgeGuard, pl: Placement, local: Shape[]
       ctx.out.push({ layer: 'corte', points: trimmed, closed: false })
     }
   }
+  return designed
 }
 
 /**
@@ -1762,7 +1836,22 @@ function buildKirigami(ctx: Ctx): void {
       return horizontal ? [x + k, z] : [x, z + k]
     })
     if (!fits(ctx, probe)) {
-      ctx.stats.rejectedByEdge++
+      // mascara activa: el corte disenado se recorta en el margen y despues
+      // se acorta medio kerf por extremo, como el resto de los cortes.
+      const kept = ctx.clip
+        ? ctx.clip.clip([{ points: [probe[0], probe[4]], closed: false }], MIN_FEATURE_MM)
+        : []
+      if (kept.length === 0) {
+        ctx.stats.rejectedByEdge++
+        return
+      }
+      ctx.stats.clippedByEdge++
+      for (const k of kept)
+        ctx.out.push({
+          layer: 'corte',
+          points: trimPolyline(k.points, ctx.comp / 2),
+          closed: false,
+        })
       return
     }
     ctx.out.push({ layer: 'corte', points: seg, closed: false })
@@ -2040,16 +2129,28 @@ export function hingeAsModule(p: LaserParams): LaserModule {
  */
 function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   const p = ctx.params
-  const req = ctx.bridge + ctx.kerf
+  // separacion entre modulos vecinos: la pedida, nunca menos que el puente;
+  // el kerf se suma porque el haz quema kerf/2 a cada lado. La grilla se
+  // ABRE con ella: paso = tamano del modulo + separacion (modulos mas chicos
+  // o separacion menor = mas modulos en la pieza).
+  const gap = Math.max(p.moduleGapMm, ctx.bridge)
+  const req = gap + ctx.kerf
   const lattice: Lattice = {
-    w: Math.max(p.moduleCellWMm, req + MIN_FEATURE_MM),
-    h: Math.max(p.moduleCellHMm, req + MIN_FEATURE_MM),
+    w: Math.max(p.moduleWMm, MIN_FEATURE_MM) + req,
+    h: Math.max(p.moduleHMm, MIN_FEATURE_MM) + req,
     stagger: clamp(p.moduleStagger, 0, 1),
   }
+  // solapes (p. ej. al girar): recorte booleano contra lo ya colocado, o
+  // achicar el modulo hasta que vuelva a entrar en su lugar.
+  const overlap = p.moduleBoolean ? createOverlapClipper(gap, ctx.kerf) : null
+  const adjust = overlap
+    ? (designed: Shape[]) => overlap.clip(designed, MIN_FEATURE_MM)
+    : undefined
   forEachElement(ctx, lattice, (pl, f) => {
     const t = cutWeight(ctx, f.value)
     if (t === null) return
-    const k = clamp(lerp(p.moduleSizeFar, p.moduleSizeNear, t), 0, 1)
+    // hasta 2x: mas grande que su lugar solapa con el vecino (booleano o se achica).
+    const k = clamp(lerp(p.moduleSizeFar, p.moduleSizeNear, t), 0, 2)
     const sx = (pl.cellW - req) * k
     const sz = (pl.cellH - req) * k
     if (Math.max(sx, sz) < MIN_FEATURE_MM) {
@@ -2063,6 +2164,35 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
       local,
       p.moduleRotationDeg * DEG2RAD + fieldAngleLocal(ctx, pl, f),
     )
+    if (overlap) {
+      const emitted = emitElement(ctx, guard, pl, local, adjust)
+      if (emitted) overlap.add(emitted)
+      return
+    }
+    // girado, el modulo puede asomar fuera de su lugar y comerse la separacion
+    // con el vecino: se achica lo justo para volver a entrar en la celda.
+    let hx = 0
+    let hz = 0
+    for (const s of local)
+      for (const [x, z] of s.points) {
+        hx = Math.max(hx, Math.abs(x))
+        hz = Math.max(hz, Math.abs(z))
+      }
+    const fit = Math.min(
+      1,
+      hx > 0 ? (pl.cellW - req) / (2 * hx) : 1,
+      hz > 0 ? (pl.cellH - req) / (2 * hz) : 1,
+    )
+    if (fit < 1) {
+      if (Math.max(hx, hz) * 2 * fit < MIN_FEATURE_MM) {
+        ctx.stats.skippedBySize++
+        return
+      }
+      local = local.map((s) => ({
+        ...s,
+        points: s.points.map(([x, z]): Vec2 => [x * fit, z * fit]),
+      }))
+    }
     emitElement(ctx, guard, pl, local)
   })
 }

@@ -292,3 +292,110 @@ describe('margen al borde (zona libre para la costura)', () => {
     expect(d).toBeLessThan(20) // y si se acerca mas que el margen por defecto
   })
 })
+
+describe('modulo: separacion entre modulos', () => {
+  // modulo = cuadrado que llena su caja: la distancia entre vecinos es la separacion.
+  const square = {
+    paths: [
+      {
+        points: [
+          [-0.5, -0.5],
+          [0.5, -0.5],
+          [0.5, 0.5],
+          [-0.5, 0.5],
+        ] as Vec2[],
+        closed: true,
+      },
+    ],
+  }
+  const params = (gap: number, extra: Partial<LaserParams> = {}): LaserParams => ({
+    ...DEFAULT_LASER,
+    family: 'module',
+    module: square,
+    moduleWMm: 20,
+    moduleHMm: 20,
+    moduleStagger: 0,
+    moduleSizeFar: 1,
+    moduleSizeNear: 1,
+    moduleGapMm: gap,
+    alignToField: false,
+    distribution: 'full',
+    edgeMarginMm: 5,
+    ...extra,
+  })
+  const att = [createAttractor(new THREE.Vector3(0, 0, 0), { radius: 30 })]
+
+  it('8 mm de separacion: los calados vecinos quedan a >= 8 mm', () => {
+    const r = buildLaserCut(att, params(8))
+    expect(r.calados).toBeGreaterThan(4)
+    expect(minInteriorGap(r.paths)).toBeGreaterThanOrEqual(8 - 1e-6)
+  })
+
+  it('la grilla se abre: mas separacion = mismos modulos, menos cantidad', () => {
+    const a = buildLaserCut(att, params(4))
+    const b = buildLaserCut(att, params(20))
+    expect(b.calados).toBeLessThan(a.calados)
+    // el modulo conserva su tamano: mismo area por calado.
+    expect(b.openAreaMm2 / b.calados).toBeCloseTo(a.openAreaMm2 / a.calados, 6)
+  })
+
+  it('modulos mas chicos = mas modulos en la pieza', () => {
+    const big = buildLaserCut(att, params(4))
+    const small = buildLaserCut(att, params(4, { moduleWMm: 10, moduleHMm: 10 }))
+    expect(small.calados).toBeGreaterThan(big.calados)
+  })
+
+  it('menos que el puente no se acepta: queda el puente', () => {
+    const below = buildLaserCut(att, params(0))
+    const bridge = buildLaserCut(att, params(DEFAULT_LASER.minBridgeMm))
+    expect(below.paths).toEqual(bridge.paths)
+  })
+
+  it('girados, sin booleano: se achican y la separacion se cumple', () => {
+    const r = buildLaserCut(att, params(6, { moduleRotationDeg: 30 }))
+    expect(r.clippedByOverlap).toBe(0)
+    expect(minInteriorGap(r.paths)).toBeGreaterThanOrEqual(6 - 1e-6)
+  })
+
+  for (const [name, extra] of [
+    ['girados 30 grados', { moduleRotationDeg: 30 }],
+    ['agrandados 1,6x', { moduleSizeFar: 1.6, moduleSizeNear: 1.6 }],
+  ] as [string, Partial<LaserParams>][]) {
+    it(`booleano, ${name}: los solapes se recortan dejando la separacion`, () => {
+      const on = buildLaserCut(att, params(6, { ...extra, moduleBoolean: true }))
+      expect(on.clippedByOverlap).toBeGreaterThan(0)
+      expect(minInteriorGap(on.paths)).toBeGreaterThanOrEqual(6 - 1e-3)
+    })
+  }
+
+  it('booleano, tripode agrandado: brazos recortados, nunca cruzados con otro tripode', () => {
+    const gap = 6
+    const r = buildLaserCut(
+      att,
+      params(gap, {
+        module: DEFAULT_LASER.module,
+        moduleSizeFar: 1.8,
+        moduleSizeNear: 1.8,
+        moduleBoolean: true,
+      }),
+    )
+    expect(r.clippedByOverlap).toBeGreaterThan(0)
+    // agrupa los trazos que se tocan (los brazos de un mismo tripode).
+    const cuts = r.paths.filter((p) => p.layer === 'corte')
+    const group = cuts.map((_, k) => k)
+    const find = (k: number): number => (group[k] === k ? k : (group[k] = find(group[k])))
+    for (let i = 0; i < cuts.length; i++)
+      for (let j = i + 1; j < cuts.length; j++)
+        if (pathDistance(cuts[i], cuts[j]) < 1e-6) group[find(i)] = find(j)
+    const size = new Map<number, number>()
+    cuts.forEach((_, k) => size.set(find(k), (size.get(find(k)) ?? 0) + 1))
+    // un tripode son 2 trazos: un grupo mas grande seria dos tripodes cruzados.
+    expect(Math.max(...size.values())).toBeLessThanOrEqual(2)
+    // entre tripodes distintos: separacion + kerf entre ejes (el haz quema kerf/2 por lado).
+    let best = Infinity
+    for (let i = 0; i < cuts.length; i++)
+      for (let j = i + 1; j < cuts.length; j++)
+        if (find(i) !== find(j)) best = Math.min(best, pathDistance(cuts[i], cuts[j]))
+    expect(best).toBeGreaterThanOrEqual(gap + DEFAULT_LASER.kerfMm - 1e-3)
+  })
+})

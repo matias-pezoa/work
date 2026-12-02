@@ -213,6 +213,30 @@
   white-space: nowrap;
 }
 
+/* valor del slider editable a mano: se ve como texto hasta que se enfoca */
+.param-number {
+  font: inherit;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed var(--line-soft);
+  padding: 0 2px;
+  margin: 0;
+  max-width: 8ch;
+}
+
+.param-number:hover {
+  border-bottom-color: var(--white);
+}
+
+.param-number:focus {
+  outline: none;
+  border-bottom: 1px solid var(--white);
+  background: rgba(255, 255, 255, 0.08);
+}
+
 input[type='range'] {
   width: 100%;
   margin: 0;

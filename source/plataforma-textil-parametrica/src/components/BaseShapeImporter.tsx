@@ -9,6 +9,7 @@ import { useAppStore } from '../state/store'
 import { BASE_FILE_ACCEPT, importBaseFile } from '../io/importBase'
 import type { ImportedBoundary } from '../io/importBoundary'
 import { polygonBounds, type Vec2 } from '../geometry/polygon'
+import { NumberField } from './ParamSlider'
 
 export function BaseShapeImporter() {
   const baseShape = useAppStore((s) => s.baseShape)
@@ -204,7 +205,15 @@ function ParamSliderInline({
       <span className="param-label">
         {label}
         <span className="param-value">
-          {value.toFixed(0)} {unit}
+          <NumberField
+            value={Math.round(value)}
+            min={min}
+            max={max}
+            step={step}
+            label={label}
+            onChange={onChange}
+          />{' '}
+          {unit}
         </span>
       </span>
       <input

@@ -17,8 +17,11 @@ import { importSvgModule } from '../io/importSvg'
 
 interface ModuleEditorProps {
   module: LaserModule
+  /** Tamano del modulo (mm): da la proporcion de la celda de dibujo. */
   cellW: number
   cellH: number
+  /** Separacion real entre modulos (mm, con puente y kerf): ubica a los vecinos. */
+  gapMm: number
   stagger: number
   onChange: (module: LaserModule) => void
   /** Reemplaza el modulo por el elemento de la bisagra kerf actual. */
@@ -34,6 +37,7 @@ export function ModuleEditor({
   module,
   cellW,
   cellH,
+  gapMm,
   stagger,
   onChange,
   onFromHinge,
@@ -130,19 +134,23 @@ export function ModuleEditor({
           .join('') + (s.closed ? 'Z' : '')
       : ''
 
-  // celdas vecinas: misma fila a +-1, filas de arriba/abajo con el desfase.
+  // vecinos a un paso de distancia: el modulo mas la separacion (en
+  // unidades del modulo), misma fila a +-1, filas de arriba/abajo con desfase.
+  const px = (cellW + gapMm) / Math.max(cellW, 1e-9)
+  const pz = (cellH + gapMm) / Math.max(cellH, 1e-9)
   const neighbors: Vec2[] = [
-    [-1, 0],
-    [1, 0],
-    [stagger - 1, -1],
-    [stagger, -1],
-    [stagger - 1, 1],
-    [stagger, 1],
+    [-px, 0],
+    [px, 0],
+    [(stagger - 1) * px, -pz],
+    [stagger * px, -pz],
+    [(stagger - 1) * px, pz],
+    [stagger * px, pz],
   ]
   const ghostD = neighbors.flatMap(([dx, dz]) => paths.map((s) => d(s, dx, dz))).join('')
 
-  const vbX = -(0.5 + PEEK) * aw
-  const vbY = -(0.5 + PEEK) * ah
+  // se ve el borde de los vecinos: la separacion mas una franja de PEEK.
+  const vbX = -(px - 0.5 + PEEK) * aw
+  const vbY = -(pz - 0.5 + PEEK) * ah
   const handle = 0.022
 
   const onImport = async (file: File | undefined) => {
@@ -161,7 +169,7 @@ export function ModuleEditor({
     <div className="module-editor">
       <svg
         ref={svgRef}
-        viewBox={`${vbX} ${vbY} ${(1 + 2 * PEEK) * aw} ${(1 + 2 * PEEK) * ah}`}
+        viewBox={`${vbX} ${vbY} ${-2 * vbX} ${-2 * vbY}`}
         onPointerDown={onBackgroundDown}
         onPointerMove={onMove}
         onPointerUp={endDrag}

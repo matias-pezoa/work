@@ -18,6 +18,17 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+/** Lleva un valor escrito a mano al rango [min, max] y a la grilla del paso. */
+export function snapToParam(v: number, min: number, max: number, step: number): number {
+  const clamped = clamp(v, min, max)
+  if (!(step > 0)) return clamped
+  // decimales del paso Y del minimo: con min 0.5 y paso 1 la grilla es 0.5, 1.5...
+  const places = (n: number) => (String(n).split('.')[1] ?? '').length
+  const decimals = Math.max(places(step), places(min))
+  const snapped = min + Math.round((clamped - min) / step) * step
+  return Number(clamp(snapped, min, max).toFixed(decimals))
+}
+
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
 }

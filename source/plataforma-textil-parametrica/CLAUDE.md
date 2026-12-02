@@ -455,6 +455,38 @@ atractores/campo de ninguno de los dos modos.
   exportan el molde CON 1 cm de costura y necesitan 1 cm libre mas adentro
   para coser. Con 0 el generador igual respeta puente + kerf/2 (el panel
   avisa el "minimo real").
+  MASCARA DE RECORTE (`edgeClip`, casilla "Recortar en el margen", apagada
+  por defecto): un elemento que cruza el margen se RECORTA en su linea en
+  vez de descartarse (`geometry/marginClip.ts`, usado por `emitElement` y
+  kirigami; no aplica a huella ni capas). Lineas: recorte propio con la
+  regla exacta de `fits()` (muestreo cada 0,25 mm + biseccion). Calados:
+  `Clipper.Intersect` contra pieza menos union de capsulas circunscritas
+  (~0,1 mm del lado seguro) + verificacion de cada vertice con la regla
+  exacta (si falla, el calado se descarta). clipper2-js 1.2.4: SOLO usar
+  Union/Difference/Intersect de poligonos cerrados — su InflatePaths
+  (abierto y cerrado) y su recorte de trazos abiertos estan rotos
+  (verificado). Stat `clippedByEdge`.
+  MODULO, TAMANO + SEPARACION: los sliders son el TAMANO del modulo
+  (`moduleWMm`/`moduleHMm`, ex "celda") y la separacion (`moduleGapMm`, def.
+  3 = puente, 0–40 mm). La grilla SE ABRE: paso = tamano + max(separacion,
+  puente) + kerf (decision del usuario: modulos mas chicos = mas modulos).
+  "Tamano lejos/cerca" va de 0 a 2x el modulo. Solapes (girado o > 1x):
+  - sin `moduleBoolean`: el modulo se achica hasta que su extension vuelve
+    a entrar en su lugar (la separacion se cumple igual);
+  - con `moduleBoolean` (casilla "Recortar solapes"): resta booleana contra
+    lo ya colocado (`geometry/moduleBoolean.ts`: lineas con `clipPolyline`
+    + regla exacta; calados con Difference de capsulas). El primero queda
+    entero; entre ambos queda la separacion (+ kerf/2 por corte abierto).
+    `emitElement` acepta `adjust` y devuelve lo emitido. Stat
+    `clippedByOverlap`. ModuleEditor recibe `gapMm` y ubica a los vecinos
+    a un paso real. Test del tripode agrupa trazos que se tocan (mismo
+    modulo) para no confundirlos con un cruce entre modulos.
+  SLIDERS: el valor de `ParamSlider` es editable (`NumberField`): Enter o
+  salir aplica, Escape cancela, acepta coma; `snapToParam` (utils/params)
+  ajusta a rango y paso.
+  TESTS EN WINDOWS: correr vitest desde `C:\...` (mayuscula). Con la ruta
+  en minuscula (`c:\...`) vitest 5 carga su modulo dos veces y TODOS los
+  tests fallan con "failed to find the current suite".
   SIMPLIFICACION: `loopsToPieces` pasa cada lazo por RDP (`simplifyLoop`,
   tolerancia 5e-5 de la diagonal del dibujo, ~0,07 mm en 1,2 m): la falda
   circular baja de 1408 a ~190 vertices y el laser va 5-8x mas rapido.
