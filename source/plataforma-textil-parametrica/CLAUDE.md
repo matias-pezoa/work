@@ -480,6 +480,13 @@ atractores/campo de ninguno de los dos modos.
   se estira a ancho x alto (comportamiento anterior). El panel calcula el
   paso (`modulePitch`) con la misma formula y se lo pasa al ModuleEditor
   (prop `pitch`, en unidades de la celda de dibujo).
+  CENTRO (radial / simetria / capas al centro): boton "Volver el centro al
+  medio de la pieza" (LaserPanel, `resetCenterButton`: junto a los anillos
+  en radial, o bajo los sliders del centro). Al arrastrar la cruz en
+  LaserView el desplazamiento se calcula contra el centro de la CAJA DE LA
+  PIEZA y se limita a esa caja — NO contra `result.center`: con el worker
+  el resultado llega tarde y sumar sobre el valor viejo hacia que el centro
+  se disparara; ademas antes podia salir de la pieza y "perderse".
   Solapes (girado o > 1x):
   - sin `moduleBoolean`: el modulo se achica hasta que su extension vuelve
     a entrar en su lugar (la separacion se cumple igual);

@@ -23,7 +23,7 @@ import { ELEMENT_FAMILIES, LAYER_ORDER } from '../geometry/laserCut'
 import { symmetryAxes } from '../geometry/laserPattern'
 import { useAppStore } from '../state/store'
 import type { LaserCutResult } from '../geometry/laserCut'
-import type { Vec2 } from '../geometry/polygon'
+import { polygonBounds, type Vec2 } from '../geometry/polygon'
 import { pathData } from '../io/exportLaser'
 import type { ImageRect } from '../geometry/laserImage'
 import { mmToThree, threeToMm } from '../utils/units'
@@ -137,9 +137,17 @@ export function LaserView({ result, set, frames = [], image = null }: LaserViewP
     }
     if (d.kind === 'center') {
       const [x, z] = toMm(e.clientX, e.clientY)
-      // el centro se guarda como desplazamiento desde el centro de la pieza.
-      setLaserParam('centerXMm', Math.round(laser.centerXMm + x - result.center[0]))
-      setLaserParam('centerZMm', Math.round(laser.centerZMm + z - result.center[1]))
+      // el centro se guarda como desplazamiento desde el centro de la caja de
+      // la pieza. Se mide contra la PIEZA, no contra `result.center`: el
+      // resultado llega del worker con retraso y sumar sobre el valor viejo
+      // hacia que el centro se disparara lejos del cursor y se perdiera.
+      // Ademas no sale de la caja de la pieza.
+      const sb = polygonBounds(result.sheet.outer)
+      const cx = (sb.minX + sb.maxX) / 2
+      const cz = (sb.minZ + sb.maxZ) / 2
+      const clampTo = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+      setLaserParam('centerXMm', Math.round(clampTo(x, sb.minX, sb.maxX) - cx))
+      setLaserParam('centerZMm', Math.round(clampTo(z, sb.minZ, sb.maxZ) - cz))
       return
     }
     const a = attractors?.find((at) => at.id === d.id)

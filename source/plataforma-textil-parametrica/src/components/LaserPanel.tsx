@@ -174,6 +174,24 @@ export function LaserPanel({
     (usesElements && laser.layout === 'radial') ||
     (family === 'layers' && laser.layerJoin === 'center') ||
     laser.symmetry !== 'none'
+  // el centro arrastrado puede quedar fuera de la pieza o de la vista: un
+  // boton visible lo devuelve al medio (desplazamiento 0, 0).
+  const centerMoved = laser.centerXMm !== 0 || laser.centerZMm !== 0
+  const resetCenterButton = (
+    <button
+      type="button"
+      className="ghost"
+      disabled={!centerMoved}
+      onClick={() => {
+        setParam('centerXMm', 0)
+        setParam('centerZMm', 0)
+      }}
+    >
+      {centerMoved
+        ? 'Volver el centro al medio de la pieza'
+        : 'Centro en el medio de la pieza'}
+    </button>
+  )
   const editorPlaneSize = mmToThree(
     specimen ? SPECIMEN_SIZE_MM : (baseShape?.widthMm ?? laser.sheetWidthMm),
   )
@@ -521,6 +539,7 @@ export function LaserPanel({
                     />
                     Curvar los elementos a lo largo del anillo
                   </label>
+                  {resetCenterButton}
                 </>
               )}
             </>
@@ -564,9 +583,11 @@ export function LaserPanel({
             <>
               {CENTER_UI_PARAMS.map(slider)}
               <p className="hint">
-                El centro tambien se arrastra en la vista (cruz); doble clic la devuelve
-                al centro de la pieza.
+                El centro tambien se arrastra en la vista (cruz); doble clic sobre ella la
+                devuelve al centro de la pieza.
               </p>
+              {/* en radial el boton ya esta junto a los anillos */}
+              {!(usesElements && laser.layout === 'radial') && resetCenterButton}
             </>
           )}
           {laser.distribution !== 'uniform' && (
