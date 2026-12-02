@@ -539,3 +539,71 @@ describe('modulo: densidad adaptativa', () => {
     expect(a.paths).toEqual(b.paths)
   })
 })
+
+describe('modulo: anclar al atractor', () => {
+  const square = {
+    paths: [
+      {
+        points: [
+          [-0.5, -0.5],
+          [0.5, -0.5],
+          [0.5, 0.5],
+          [-0.5, 0.5],
+        ] as Vec2[],
+        closed: true,
+      },
+    ],
+  }
+  // atractor en (30, -20) mm, radio 60 mm; los modulos se orientan con el campo.
+  const att = [
+    createAttractor(new THREE.Vector3(3, 0, -2), { radius: 6, falloff: 'linear' }),
+  ]
+  const params = (anchor: boolean): LaserParams => ({
+    ...DEFAULT_LASER,
+    family: 'module',
+    module: square,
+    moduleProportional: true,
+    moduleWMm: 20,
+    moduleGapMm: 3,
+    moduleSizeFar: 0.3,
+    moduleSizeNear: 1,
+    moduleRotationDeg: 0,
+    alignToField: true,
+    moduleAdaptive: true,
+    moduleAnchor: anchor,
+    distribution: 'full',
+    sheetWidthMm: 300,
+    sheetHeightMm: 300,
+    edgeMarginMm: 5,
+    kerfCompensation: false,
+  })
+  const boxOf = (pts: readonly Vec2[]) => {
+    const xs = pts.map(([x]) => x)
+    const zs = pts.map(([, z]) => z)
+    return {
+      cx: (Math.max(...xs) + Math.min(...xs)) / 2,
+      cz: (Math.max(...zs) + Math.min(...zs)) / 2,
+      w: Math.max(...xs) - Math.min(...xs),
+      h: Math.max(...zs) - Math.min(...zs),
+    }
+  }
+
+  it('hay un modulo centrado en el punto, derecho y del tamano maximo', () => {
+    const r = buildLaserCut(att, params(true))
+    const atPoint = r.paths
+      .filter((p) => p.layer === 'calado')
+      .map((p) => boxOf(p.points))
+      .find((b) => Math.hypot(b.cx - 30, b.cz + 20) < 1e-6)
+    expect(atPoint).toBeDefined()
+    // derecho: la caja del cuadrado es el propio cuadrado (20 x 20, sin girar).
+    expect(atPoint!.w).toBeCloseTo(20, 6)
+    expect(atPoint!.h).toBeCloseTo(20, 6)
+  })
+
+  it('sin anclar no queda necesariamente un modulo en el punto; anclado, la separacion se mantiene', () => {
+    const r = buildLaserCut(att, params(true))
+    expect(minInteriorGap(r.paths)).toBeGreaterThanOrEqual(3 - 1e-6)
+    const off = buildLaserCut(att, params(false))
+    expect(off.calados).toBeGreaterThan(0)
+  })
+})

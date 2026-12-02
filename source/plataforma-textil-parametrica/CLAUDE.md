@@ -491,6 +491,14 @@ atractores/campo de ninguno de los dos modos.
   Medido: zigzag 47 mm, lejos 0.15, pieza 650x900: grilla 257 cortes ->
   adaptativa 1565 en ~225 ms. Pedido del usuario: con la grilla fija los
   modulos chicos (lejos del atractor) quedaban sueltos.
+  ANCLAR AL ATRACTOR (`moduleAnchor`, solo con densidad adaptativa): un
+  modulo centrado EXACTO en cada punto atractor (curvas no anclan), DERECHO
+  (solo `moduleRotationDeg`, sin giro de campo), y el resto ordenado por
+  distancia al ancla mas cercana con la grilla fina alineada a la primera:
+  el patron crece desde el. El giro por el campo se multiplica por
+  `turn` = smoothstep(distancia / radio del punto): 0 en el ancla, 1 al
+  llegar al radio (junto al punto la direccion del campo cambia brusco y
+  los modulos salian girados en todas direcciones).
   CENTRO (radial / simetria / capas al centro): boton "Volver el centro al
   medio de la pieza" (LaserPanel, `resetCenterButton`: junto a los anillos
   en radial, o bajo los sliders del centro). Al arrastrar la cruz en

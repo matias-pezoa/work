@@ -52,7 +52,7 @@
 import * as THREE from 'three'
 import { clamp, DEG2RAD, lerp } from '../utils/params'
 import type { NumberParam } from '../utils/params'
-import { mmToThree } from '../utils/units'
+import { mmToThree, threeToMm } from '../utils/units'
 import { sampleField } from './attractionField'
 import type { Attractor, CombineMode } from './attractionField'
 import {
@@ -319,6 +319,12 @@ export interface LaserParams {
    * modulo, asi donde son chicos entran mas (`packModulesAdaptive`).
    */
   moduleAdaptive: boolean
+  /**
+   * Con densidad adaptativa: un modulo DERECHO centrado en cada punto
+   * atractor y toda la transformacion (escala, giro, reparto) creciendo
+   * desde el. El giro por el campo entra de a poco hasta el radio del punto.
+   */
+  moduleAnchor: boolean
   moduleSizeFar: number
   moduleSizeNear: number
   moduleRotationDeg: number
@@ -427,6 +433,7 @@ export const DEFAULT_LASER: LaserParams = {
   moduleBoolean: false,
   moduleProportional: false,
   moduleAdaptive: false,
+  moduleAnchor: false,
   moduleSizeFar: 0.4,
   moduleSizeNear: 1,
   moduleRotationDeg: 0,
@@ -2207,14 +2214,35 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
           baseH * (prop ? mb.maxZ - mb.minZ : 1),
         ),
     )
-    packModulesAdaptive(ctx, guard, req, minExtent, (t, i, j, pl, f) =>
-      shapeAt(
-        baseW * sizeAt(t),
-        baseH * sizeAt(t),
-        i,
-        j,
-        p.moduleRotationDeg * DEG2RAD + fieldAngleLocal(ctx, pl, f),
-      ),
+    // anclar: un modulo derecho en cada punto atractor (no curvas: no tienen
+    // un punto central) y el patron creciendo desde ahi.
+    const anchors = p.moduleAnchor
+      ? ctx.attractors.flatMap((a) =>
+          a.kind === 'point'
+            ? [
+                {
+                  x: threeToMm(a.position.x),
+                  z: threeToMm(a.position.z),
+                  radius: threeToMm(a.radius),
+                },
+              ]
+            : [],
+        )
+      : []
+    packModulesAdaptive(
+      ctx,
+      guard,
+      req,
+      minExtent,
+      (t, i, j, pl, f, turn) =>
+        shapeAt(
+          baseW * sizeAt(t),
+          baseH * sizeAt(t),
+          i,
+          j,
+          p.moduleRotationDeg * DEG2RAD + turn * fieldAngleLocal(ctx, pl, f),
+        ),
+      anchors,
     )
     return
   }
@@ -2289,7 +2317,21 @@ function packModulesAdaptive(
   guard: BridgeGuard,
   req: number,
   minExtent: number,
-  build: (t: number, i: number, j: number, pl: Placement, f: FieldAt) => Shape[] | null,
+  /** `turn` (0..1): cuanto del giro por el campo aplicar (anclas: 0 en el punto). */
+  build: (
+    t: number,
+    i: number,
+    j: number,
+    pl: Placement,
+    f: FieldAt,
+    turn: number,
+  ) => Shape[] | null,
+  /**
+   * Anclas (puntos atractores, mm): un modulo DERECHO centrado en cada una y
+   * el resto creciendo desde ahi (por distancia, grilla alineada al punto,
+   * giro por el campo que entra de a poco hasta `radius`).
+   */
+  anchors: readonly { x: number; z: number; radius: number }[] = [],
 ): void {
   const sb = polygonBounds(ctx.sheet.outer)
   const w = sb.maxX - sb.minX
@@ -2307,18 +2349,59 @@ function packModulesAdaptive(
     t: number
     f: FieldAt
   }[] = []
-  for (let j = 0, z = sb.minZ; z <= sb.maxZ; j++, z += rowStep) {
-    for (let i = 0, x = sb.minX + (j % 2 ? step / 2 : 0); x <= sb.maxX; i++, x += step) {
-      if (!pointInBoundary(x, z, ctx.sheet)) continue
+  // con anclas, la grilla fina pasa exactamente por la primera.
+  const ox = anchors.length
+    ? sb.minX + ((((anchors[0].x - sb.minX) % step) + step) % step)
+    : sb.minX
+  const oz = anchors.length
+    ? sb.minZ + ((((anchors[0].z - sb.minZ) % rowStep) + rowStep) % rowStep)
+    : sb.minZ
+  const firstRow = anchors.length ? Math.round((anchors[0].z - oz) / rowStep) : 0
+  for (let j = 0, z = oz; z <= sb.maxZ; j++, z += rowStep) {
+    const shift = Math.abs(j - firstRow) % 2 ? step / 2 : 0
+    for (let i = 0, x = ox + shift - step; x <= sb.maxX; i++, x += step) {
+      if (x < sb.minX || !pointInBoundary(x, z, ctx.sheet)) continue
       const f = fieldAt(ctx, x, z)
       const t = cutWeight(ctx, f.value)
       if (t !== null) candidates.push({ x, z, i, j, t, f })
     }
   }
-  // los mas grandes primero (t mayor = mas cerca del atractor, salvo que
-  // "lejos" sea mas grande que "cerca": se ordena por el tamano real).
-  const size = (t: number) => lerp(ctx.params.moduleSizeFar, ctx.params.moduleSizeNear, t)
-  candidates.sort((a, b) => size(b.t) - size(a.t))
+  const nearest = (x: number, z: number) => {
+    let best = { d: Infinity, radius: 1 }
+    for (const a of anchors) {
+      const d = Math.hypot(x - a.x, z - a.z)
+      if (d < best.d) best = { d, radius: a.radius }
+    }
+    return best
+  }
+  if (anchors.length) {
+    // las anclas van primero (exactas sobre el punto) y el resto por distancia:
+    // el patron crece desde el modulo central hacia afuera.
+    for (const a of anchors) {
+      if (!pointInBoundary(a.x, a.z, ctx.sheet)) continue
+      const f = fieldAt(ctx, a.x, a.z)
+      const t = cutWeight(ctx, f.value)
+      if (t !== null) candidates.unshift({ x: a.x, z: a.z, i: 0, j: 0, t, f })
+    }
+    const dist = candidates.map((c) => nearest(c.x, c.z).d)
+    const order = candidates.map((_, k) => k).sort((a, b) => dist[a] - dist[b] || a - b)
+    const sorted = order.map((k) => candidates[k])
+    candidates.length = 0
+    candidates.push(...sorted)
+  } else {
+    // los mas grandes primero (t mayor = mas cerca del atractor, salvo que
+    // "lejos" sea mas grande que "cerca": se ordena por el tamano real).
+    const size = (t: number) =>
+      lerp(ctx.params.moduleSizeFar, ctx.params.moduleSizeNear, t)
+    candidates.sort((a, b) => size(b.t) - size(a.t))
+  }
+  // giro por el campo: 0 en el ancla (modulo derecho), completo al llegar a su radio.
+  const turnAt = (x: number, z: number) => {
+    if (!anchors.length) return 1
+    const { d, radius } = nearest(x, z)
+    const u = clamp(d / Math.max(radius, 1e-6), 0, 1)
+    return u * u * (3 - 2 * u)
+  }
 
   // cajas ya colocadas: separacion `req` entre ellas (cerradas, sin kerf extra).
   const boxes = createBridgeGuard(req, 0)
@@ -2335,7 +2418,7 @@ function packModulesAdaptive(
       map: (lx, lz) => [c.x + lx, c.z + lz],
       warped: false,
     }
-    const local = build(c.t, c.i, c.j, pl, c.f)
+    const local = build(c.t, c.i, c.j, pl, c.f, turnAt(c.x, c.z))
     if (!local) continue
     let minX = Infinity
     let maxX = -Infinity

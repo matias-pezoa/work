@@ -425,6 +425,23 @@ export function LaserPanel({
                 ? 'Sin grilla fija: cada modulo se ubica lo mas cerca posible de los demas, a la separacion elegida. Donde son chicos (lejos del atractor) entran muchos mas.'
                 : 'Apagado: grilla fija, con el paso del modulo mas grande.'}
             </p>
+            {laser.moduleAdaptive && (
+              <>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={laser.moduleAnchor}
+                    onChange={() => setOption('moduleAnchor', !laser.moduleAnchor)}
+                  />
+                  Anclar al atractor
+                </label>
+                <p className="hint">
+                  {laser.moduleAnchor
+                    ? 'En cada punto atractor queda un modulo derecho y todo el patron crece desde el: el giro por el campo entra de a poco hasta el radio del punto. Las lineas atractoras no anclan.'
+                    : 'Apagado: los modulos se reparten desde los mas grandes, sin un modulo fijo en el punto.'}
+                </p>
+              </>
+            )}
           </>
         )}
         {(family === 'module'
