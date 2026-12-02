@@ -174,6 +174,29 @@ export function polylineLength(points: readonly Vec2[], closed: boolean): number
   return len
 }
 
+/**
+ * Quita vertices a menos de `minLen` del anterior (tramos de micrones que
+ * dejan los recortes, el booleano o la deformacion de la grilla): el trazo
+ * no cambia, el vector queda limpio. Los extremos de un trazo abierto se
+ * conservan; un cerrado tampoco repite su primer vertice al final.
+ */
+export function dropShortSegments(
+  points: readonly Vec2[],
+  closed: boolean,
+  minLen: number,
+): Vec2[] {
+  if (points.length < 3) return [...points]
+  const near = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < minLen
+  const out: Vec2[] = [points[0]]
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i]
+    if (!near(p, out[out.length - 1])) out.push(p)
+    else if (!closed && i === points.length - 1 && out.length > 1) out[out.length - 1] = p
+  }
+  if (closed) while (out.length > 3 && near(out[out.length - 1], out[0])) out.pop()
+  return out
+}
+
 /** Tope del largo de inglete (en multiplos de |distance|) en vertices muy agudos. */
 const MITER_LIMIT = 4
 

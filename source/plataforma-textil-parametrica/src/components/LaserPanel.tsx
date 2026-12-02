@@ -90,6 +90,7 @@ import {
   surnameSlug,
 } from '../geometry/laserSpecimens'
 import { cropToSpecimen } from '../geometry/laserCrop'
+import { PROJECT_EXTENSION, serializeProject } from '../io/project'
 
 interface LaserPanelProps {
   result: LaserCutResult
@@ -315,6 +316,11 @@ export function LaserPanel({
             padMm: 0,
           })),
         )
+      // el proyecto editable va siempre en el paquete.
+      files.push({
+        name: `${exportName}${PROJECT_EXTENSION}`,
+        data: new TextEncoder().encode(serializeProject(useAppStore.getState())),
+      })
       if (files.length) downloadZip(files, exportName)
     } finally {
       setZipBusy(false)

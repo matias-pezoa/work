@@ -59,6 +59,7 @@ import type { Attractor, CombineMode } from './attractionField'
 import {
   distanceToBoundaryEdges,
   distanceToSegment,
+  dropShortSegments,
   offsetPolygon,
   pointInBoundary,
   polygonArea,
@@ -114,6 +115,8 @@ import { offsetPolygonClean } from './cleanOffset'
 export const MIN_BRIDGE_MM = 1
 /** Rasgo minimo cortable (diametro menor de un calado, largo de un corte), en mm. */
 export const MIN_FEATURE_MM = 1
+/** Tramo minimo de un trazo exportado (mm): menos son puntos sobrantes. */
+const MIN_SEGMENT_MM = 0.02
 /** Tope de elementos por pieza, para que una grilla muy fina no congele la UI. */
 export const MAX_ELEMENTS = 20000
 
@@ -1749,8 +1752,11 @@ function emitElement(
     if (s.closed) {
       ctx.stats.openAreaMm2 += polygonArea(s.points)
       // kerf hacia adentro sin autointersecciones (puntas agudas: ver cleanOffset.ts).
-      for (const points of offsetPolygonClean(s.points, -ctx.comp / 2))
-        ctx.out.push({ layer: 'calado', points, closed: true })
+      for (const points of offsetPolygonClean(s.points, -ctx.comp / 2)) {
+        const clean = dropShortSegments(points, true, MIN_SEGMENT_MM)
+        if (clean.length >= 3)
+          ctx.out.push({ layer: 'calado', points: clean, closed: true })
+      }
     } else {
       // un extremo que cae sobre otro trazo del mismo elemento es una union
       // (horquilla de la cruz, centro del tripode): ahi el corte sigue, no se acorta.
@@ -1775,7 +1781,11 @@ function emitElement(
         ctx.stats.skippedBySize++
         continue
       }
-      ctx.out.push({ layer: 'corte', points: trimmed, closed: false })
+      ctx.out.push({
+        layer: 'corte',
+        points: dropShortSegments(trimmed, false, MIN_SEGMENT_MM),
+        closed: false,
+      })
     }
   }
   return designed

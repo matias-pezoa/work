@@ -15,6 +15,7 @@ import { WaveFieldPanel } from './components/WaveFieldPanel'
 import { useAppStore } from './state/store'
 import { LaserView } from './components/LaserView'
 import { LaserPanel } from './components/LaserPanel'
+import { ProjectControls } from './components/ProjectControls'
 import { buildSpikeField } from './geometry/spikeField'
 import type { SpikePlacement } from './geometry/spikeField'
 import type { WaveFieldResult } from './geometry/waveField'
@@ -156,6 +157,7 @@ export default function App() {
           <button type="button" className="ghost" onClick={reset}>
             Restablecer todo
           </button>
+          <ProjectControls />
         </header>
 
         {mode === 'volume' && <SpikeFieldPanel result={spikes} />}

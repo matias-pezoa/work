@@ -274,6 +274,35 @@ button:hover {
   border-color: var(--white);
 }
 
+/* etiqueta de un <input type=file> oculto que se ve como boton del .seg */
+.seg .seg-label {
+  flex: 1;
+  min-width: 0;
+  margin-left: -1px;
+  padding: 7px 4px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--gray-1);
+  border: 1px solid var(--line-soft);
+  cursor: pointer;
+  transition:
+    background-color 0.15s linear,
+    color 0.15s linear,
+    border-color 0.15s linear;
+}
+
+.seg .seg-label:hover {
+  background: var(--white);
+  color: var(--black);
+  border-color: var(--white);
+}
+
+.project-controls {
+  margin-top: 10px;
+}
+
 button:disabled {
   opacity: 0.35;
   cursor: not-allowed;

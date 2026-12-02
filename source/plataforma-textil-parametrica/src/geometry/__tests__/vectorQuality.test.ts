@@ -187,12 +187,52 @@ describe('vectores limpios: sin cruces, solapes ni trazos degenerados', () => {
       { family: 'hinge', hingePattern: 'bowling', hingeSpacingMm: 10 },
     ],
     ['image-like perf 24', { family: 'perforation', perfSides: 24 }],
+    // separacion negativa (los modulos se solapan a proposito): igual sin cruces.
+    ['module gap -4', { family: 'module', moduleGapMm: -4 }],
+    ['module gap -4 bool', { family: 'module', moduleGapMm: -4, moduleBoolean: true }],
+    [
+      'module gaps X/Y',
+      { family: 'module', moduleSeparateGaps: true, moduleGapMm: 2, moduleGapYMm: 9 },
+    ],
+    [
+      'module adapt gap -3',
+      {
+        family: 'module',
+        moduleAdaptive: true,
+        moduleProportional: true,
+        moduleGapMm: -3,
+      },
+    ],
+    ['grid offset', { family: 'perforation', gridOffsetXMm: 7, gridOffsetYMm: -5 }],
   ]
-  for (const [name, patch] of cases) {
+  // grilla ajustada a un contorno no rectangular (trapecio, como una falda).
+  const trapezoid = {
+    outer: [
+      [-150, -120],
+      [150, -120],
+      [90, 130],
+      [-90, 130],
+    ] as Vec2[],
+    holes: [],
+  }
+  const fitted: [string, object][] = [
+    ['fit contour perforation', { family: 'perforation', gridFitContour: true }],
+    ['fit contour module', { family: 'module', gridFitContour: true }],
+    [
+      'fit contour hinge',
+      { family: 'hinge', hingePattern: 'straight', gridFitContour: true },
+    ],
+  ]
+  for (const [name, patch, boundary] of [
+    ...cases.map(([n, p]) => [n, p, null] as const),
+    ...fitted.map(([n, p]) => [n, p, trapezoid] as const),
+  ]) {
     it(
       name,
       () => {
-        const r = buildLaserCut(att, { ...base, ...patch } as typeof DEFAULT_LASER)
+        const r = buildLaserCut(att, { ...base, ...patch } as typeof DEFAULT_LASER, {
+          boundary,
+        })
         expect(audit(r.paths)).toEqual({
           dup: 0,
           tiny: 0,

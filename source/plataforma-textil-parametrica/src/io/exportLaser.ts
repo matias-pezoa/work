@@ -43,6 +43,32 @@ export const LAYER_COLORS: Record<CutLayer, { hex: string; aci: number; name: st
 /** Margen alrededor de la pieza en el lienzo SVG, en mm. */
 const SVG_PAD_MM = 5
 
+/**
+ * Proyecto editable (.mpp) a incrustar en cada vector exportado (io/project.ts).
+ * Lo registra la UI (`setProjectEmbed`): asi un archivo descargado se puede
+ * volver a abrir y editar. Sin proveedor (tests) los archivos salen sin el.
+ */
+let projectEmbed: (() => readonly string[]) | null = null
+
+export function setProjectEmbed(fn: (() => readonly string[]) | null): void {
+  projectEmbed = fn
+}
+
+function embeddedChunks(): readonly string[] {
+  try {
+    return projectEmbed ? projectEmbed() : []
+  } catch {
+    return []
+  }
+}
+
+function embedSvg(): string {
+  const chunks = embeddedChunks()
+  return chunks.length
+    ? `  <metadata id="proyecto-plataforma-textil">${chunks.join(' ')}</metadata>\n`
+    : ''
+}
+
 const fmt = (n: number) => (Math.abs(n) < 5e-4 ? '0' : n.toFixed(3))
 
 /**
@@ -124,7 +150,7 @@ ${frames.map((f) => `    <path d="${pathData({ layer: 'contorno', points: [...f]
 <svg xmlns="http://www.w3.org/2000/svg" width="${fmt(w)}mm" height="${fmt(h)}mm" viewBox="${fmt(x0)} ${fmt(y0)} ${fmt(w)} ${fmt(h)}">
   <title>${escapeXml(title)}</title>
   <desc>Unidades: mm. Kerf ya compensado. Orden: ${labels.length ? 'grabado, ' : ''}calado, corte, contorno.${frames.length ? ' El grupo "cama" es solo referencia: no cortar.' : ''}</desc>
-${frame}${engrave}  <g fill="none" stroke-width="0.1" stroke-linejoin="miter" stroke-linecap="butt">
+${embedSvg()}${frame}${engrave}  <g fill="none" stroke-width="0.1" stroke-linejoin="miter" stroke-linecap="butt">
 ${groups}
   </g>
 </svg>
@@ -238,6 +264,8 @@ export function laserToDxf(
   }
   g(0, 'ENDSEC')
   g(0, 'EOF')
+  // proyecto incrustado DESPUES del EOF: los lectores de DXF dejan de leer ahi.
+  for (const c of embeddedChunks()) g(999, c)
 
   return out.join('\n') + '\n'
 }
@@ -318,6 +346,8 @@ export function laserToAi(
     lines.push('U')
   }
   lines.push('%%PageTrailer', '%%Trailer', '%%EOF')
+  // proyecto incrustado como comentarios PostScript, despues del fin.
+  for (const c of embeddedChunks()) lines.push(`%${c}`)
   return lines.join('\n') + '\n'
 }
 
@@ -400,6 +430,9 @@ export function laserToPdf(
     offsets.push(pdf.length)
     pdf += `${k + 1} 0 obj\n${o}\nendobj\n`
   })
+  // proyecto incrustado como comentarios ANTES de la xref (al final del
+  // archivo los lectores buscan startxref: ahi no puede ir nada extra).
+  for (const c of embeddedChunks()) pdf += `%${c}\n`
   const xref = pdf.length
   pdf +=
     `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` +

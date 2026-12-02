@@ -38,26 +38,42 @@ export async function importImageFile(file: File): Promise<ImportedImage> {
     g.drawImage(img, 0, 0, width, height)
     const data = g.getImageData(0, 0, width, height)
     const lum = rgbaToLuminance(data.data, width, height)
-
-    // vista previa: la misma luminancia, en grises opacos.
-    for (let p = 0; p < width * height; p++) {
-      const v = Math.round(lum[p] * 255)
-      data.data[4 * p] = v
-      data.data[4 * p + 1] = v
-      data.data[4 * p + 2] = v
-      data.data[4 * p + 3] = 255
-    }
-    g.putImageData(data, 0, 0)
     return {
       width,
       height,
       lum,
-      previewUrl: canvas.toDataURL('image/png'),
+      previewUrl: lumToPreviewUrl(width, height, lum),
       fileName: file.name,
     }
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+/**
+ * Vista previa (data URL) de una luminancia: la misma imagen en grises
+ * opacos. Tambien la usa "Abrir proyecto", que guarda solo la luminancia.
+ */
+export function lumToPreviewUrl(
+  width: number,
+  height: number,
+  lum: ArrayLike<number>,
+): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const g = canvas.getContext('2d')
+  if (!g) return ''
+  const data = g.createImageData(width, height)
+  for (let p = 0; p < width * height; p++) {
+    const v = Math.round(lum[p] * 255)
+    data.data[4 * p] = v
+    data.data[4 * p + 1] = v
+    data.data[4 * p + 2] = v
+    data.data[4 * p + 3] = 255
+  }
+  g.putImageData(data, 0, 0)
+  return canvas.toDataURL('image/png')
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {

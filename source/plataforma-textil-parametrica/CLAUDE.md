@@ -292,6 +292,23 @@ src/
   tope de 8000 px por lado, engrosa el trazo a >= 1,5 px (0,1 mm no se
   veria), pasa todo stroke/fill al color de tinta y RELLENA el grupo
   `calado` (se leen como agujeros). Respeta la casilla CLO3D.
+- PROYECTO NATIVO `.mpp` (`io/project.ts`, UI `components/ProjectControls.tsx`
+  en la cabecera del panel): JSON versionado (`format: 'mpp'`, `version`)
+  con todo lo editable (`ProjectState`: modo, field/wave/laser completos,
+  los tres sets de atractores, base personalizada con todas sus piezas,
+  imagen en 8 bits base64, probeta recortada, guias, apellido/numero).
+  `parseProject` completa con los DEFAULT_* lo que falte (un .mpp viejo
+  sigue abriendo cuando se agregan parametros) y rearma Vector3 con
+  `reviveAttractor`; la vista previa de la imagen la rearma la UI
+  (`lumToPreviewUrl`). Store: `loadProject`. INCRUSTADO en cada export
+  (`setProjectEmbed`, lo registra ProjectControls): trozos `MPP:<base64>`
+  de 200 caracteres en `<metadata>` del SVG, comentarios `%` del AI (tras
+  %%EOF) y del PDF (ANTES de la xref: al final se busca startxref) y
+  grupos 999 del DXF (tras EOF). "Abrir proyecto" acepta .mpp y esos
+  vectores (`findEmbeddedProject`); un vector sin proyecto (exportado
+  antes o con otro programa) NO se puede rearmar: solo tiene lineas. El
+  ZIP lleva tambien el .mpp. Test `io/__tests__/project.test.ts` (ida y
+  vuelta, proyecto viejo, incrustado en los 4 formatos, PDF valido).
 - CALIDAD DE VECTORES (`__tests__/vectorQuality.test.ts`, test permanente):
   en todas las familias/opciones (y su version CLO3D) exige 0 puntos
   repetidos, 0 tramos < 0,02 mm, 0 cortes bajo el rasgo minimo, 0
@@ -502,10 +519,21 @@ atractores/campo de ninguno de los dos modos.
   (abierto y cerrado) y su recorte de trazos abiertos estan rotos
   (verificado). Stat `clippedByEdge`.
   MODULO, TAMANO + SEPARACION: los sliders son el TAMANO del modulo
-  (`moduleWMm`/`moduleHMm`, ex "celda") y la separacion (`moduleGapMm`, def.
-  3 = puente, 0–40 mm). La grilla SE ABRE: paso = tamano + max(separacion,
-  puente) + kerf (decision del usuario: modulos mas chicos = mas modulos).
+  (`moduleWMm`/`moduleHMm`, ex "celda") y la separacion: "Separacion
+  horizontal" (`moduleGapMm`) y "Separacion vertical" (`moduleGapYMm`, solo
+  si `moduleSeparateGaps`; tocar la vertical las separa), ambas -40..40 mm,
+  def. 3 = puente. La grilla SE ABRE: paso = tamano + separacion + kerf
+  (decision del usuario: modulos mas chicos = mas modulos). Separacion >= 0
+  nunca baja del puente; NEGATIVA = solape a proposito (los modulos se
+  pisan; el bridge guard igual descarta los que se cruzarian, o el
+  booleano los recorta): verificado sin cruces en vectorQuality.test.ts.
   "Tamano lejos/cerca" va de 0 a 2x el modulo.
+  (Separar ejes, separacion negativa, desfase X/Y de la grilla
+  `gridOffsetXMm/YMm`, "Ajustar grilla al contorno" `gridFitContour`
+  — deformacion armonica de la grilla al contorno, `geometry/contourWarp.ts`,
+  con el giro del campo corregido por la deformacion — y las guias de
+  atractores con iman en la vista (`laserGuides`/`laserSnapGuides`, no se
+  exportan) los agrego el usuario con Codex; integrado y auditado despues.)
   PROPORCION (`moduleProportional`, casilla "Mantener proporcion del modulo",
   apagada por defecto): el dibujo se escala IGUAL en ambos ejes
   (`moduleWMm` = lado de la celda de dibujo, el panel lo muestra como
@@ -526,8 +554,10 @@ atractores/campo de ninguno de los dos modos.
   Al emitir se verifica de nuevo con un bridge guard de CAJAS. Una version
   anterior (grilla hexagonal fina + greedy de mayor a menor que rellenaba
   huecos) se descarto: el usuario la vio "muy desordenada" (filas
-  cortadas, fragmentos sueltos). Ignora desfase de filas, disposicion
-  radial y booleano (el panel oculta desfase y booleano). Pedido original:
+  cortadas, fragmentos sueltos). Las filas impares se desplazan con
+  "Desfase de filas" (como la grilla fija; agregado con Codex) y respetan el
+  desfase X/Y de la grilla salvo con ancla. Ignora disposicion radial y
+  booleano (el panel oculta el booleano). Pedido original:
   con la grilla fija los modulos chicos (lejos del atractor) quedaban
   sueltos.
   ANCLAR AL ATRACTOR (`moduleAnchor`, solo con densidad adaptativa): el

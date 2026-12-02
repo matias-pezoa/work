@@ -27,6 +27,7 @@ import {
 } from '../geometry/polygon'
 import type { ImportedBoundary, ImportedShapes } from '../io/importBoundary'
 import type { ImportedImage } from '../io/importImage'
+import type { ProjectState } from '../io/project'
 import { SPECIMEN_SIZE_MM } from '../geometry/laserSpecimens'
 import {
   applyAttractorPatch,
@@ -56,7 +57,7 @@ export interface LaserCropState {
   marginMm: number
 }
 
-const DEFAULT_CROP: LaserCropState = {
+export const DEFAULT_CROP: LaserCropState = {
   enabled: false,
   cx: 0,
   cz: 0,
@@ -209,6 +210,9 @@ export interface AppState {
   selectBasePiece: (index: number) => void
   setBaseShapeWidthMm: (widthMm: number) => void
   clearBaseShape: () => void
+
+  /** Abre un proyecto (.mpp o incrustado en un vector): reemplaza todo lo editable. */
+  loadProject: (p: ProjectState) => void
 
   reset: () => void
 }
@@ -562,6 +566,15 @@ export const useAppStore = create<AppState>((set) => ({
     }),
 
   clearBaseShape: () => set({ baseShape: null }),
+
+  loadProject: (p) =>
+    set({
+      ...p,
+      selectedAttractorId: null,
+      selectedWaveAttractorId: null,
+      selectedLaserAttractorId: null,
+      selectedPointIndex: null,
+    }),
 
   reset: () =>
     set({
