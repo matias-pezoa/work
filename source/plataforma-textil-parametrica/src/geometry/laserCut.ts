@@ -313,6 +313,12 @@ export interface LaserParams {
    * a `moduleWMm` x `moduleHMm`.
    */
   moduleProportional: boolean
+  /**
+   * Densidad adaptativa: sin grilla fija; cada modulo (con su tamano segun
+   * el campo) se ubica lo mas cerca posible de los demas a la separacion de
+   * modulo, asi donde son chicos entran mas (`packModulesAdaptive`).
+   */
+  moduleAdaptive: boolean
   moduleSizeFar: number
   moduleSizeNear: number
   moduleRotationDeg: number
@@ -420,6 +426,7 @@ export const DEFAULT_LASER: LaserParams = {
   moduleGapMm: 3,
   moduleBoolean: false,
   moduleProportional: false,
+  moduleAdaptive: false,
   moduleSizeFar: 0.4,
   moduleSizeNear: 1,
   moduleRotationDeg: 0,
@@ -2160,6 +2167,58 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
         : Math.max(p.moduleHMm, MIN_FEATURE_MM)) + req,
     stagger: clamp(p.moduleStagger, 0, 1),
   }
+  // hasta 2x: mas grande que su lugar solapa con el vecino (booleano o se achica).
+  const sizeAt = (t: number) => clamp(lerp(p.moduleSizeFar, p.moduleSizeNear, t), 0, 2)
+  // el modulo armado en su marco local: escala, centrado (proporcional),
+  // alternancia de celda y giro. null si queda mas chico que el rasgo minimo.
+  const shapeAt = (
+    sx: number,
+    sz: number,
+    i: number,
+    j: number,
+    angle: number,
+  ): Shape[] | null => {
+    if (Math.max(sx, sz) < MIN_FEATURE_MM) {
+      ctx.stats.skippedBySize++
+      return null
+    }
+    let local = moduleShapes(p.module, sx, sz)
+    if (local.length === 0) return null
+    // proporcional: centrado en su caja real, que es lo que ocupa en la grilla.
+    if (prop)
+      local = local.map((s) => ({
+        ...s,
+        points: s.points.map(([x, z]): Vec2 => [x - center[0] * sx, z - center[1] * sz]),
+      }))
+    local = flipShapes(local, p.cellFlip, i, j)
+    return rotateShapes(local, angle)
+  }
+
+  if (p.moduleAdaptive) {
+    const baseW = prop ? S : Math.max(p.moduleWMm, MIN_FEATURE_MM)
+    const baseH = prop ? S : Math.max(p.moduleHMm, MIN_FEATURE_MM)
+    // extension real mas chica que puede tomar un modulo (fija la grilla fina).
+    const kMin = Math.min(p.moduleSizeFar, p.moduleSizeNear)
+    const minExtent = Math.max(
+      MIN_FEATURE_MM,
+      kMin *
+        Math.min(
+          baseW * (prop ? mb.maxX - mb.minX : 1),
+          baseH * (prop ? mb.maxZ - mb.minZ : 1),
+        ),
+    )
+    packModulesAdaptive(ctx, guard, req, minExtent, (t, i, j, pl, f) =>
+      shapeAt(
+        baseW * sizeAt(t),
+        baseH * sizeAt(t),
+        i,
+        j,
+        p.moduleRotationDeg * DEG2RAD + fieldAngleLocal(ctx, pl, f),
+      ),
+    )
+    return
+  }
+
   // solapes (p. ej. al girar): recorte booleano contra lo ya colocado, o
   // achicar el modulo hasta que vuelva a entrar en su lugar.
   const overlap = p.moduleBoolean ? createOverlapClipper(gap, ctx.kerf) : null
@@ -2169,27 +2228,15 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
   forEachElement(ctx, lattice, (pl, f) => {
     const t = cutWeight(ctx, f.value)
     if (t === null) return
-    // hasta 2x: mas grande que su lugar solapa con el vecino (booleano o se achica).
-    const k = clamp(lerp(p.moduleSizeFar, p.moduleSizeNear, t), 0, 2)
-    const sx = prop ? S * k : (pl.cellW - req) * k
-    const sz = prop ? S * k : (pl.cellH - req) * k
-    if (Math.max(sx, sz) < MIN_FEATURE_MM) {
-      ctx.stats.skippedBySize++
-      return
-    }
-    let local = moduleShapes(p.module, sx, sz)
-    if (local.length === 0) return
-    // proporcional: centrado en su caja real, que es lo que ocupa en la grilla.
-    if (prop)
-      local = local.map((s) => ({
-        ...s,
-        points: s.points.map(([x, z]): Vec2 => [x - center[0] * sx, z - center[1] * sz]),
-      }))
-    local = flipShapes(local, p.cellFlip, pl.i, pl.j)
-    local = rotateShapes(
-      local,
+    const k = sizeAt(t)
+    let local = shapeAt(
+      prop ? S * k : (pl.cellW - req) * k,
+      prop ? S * k : (pl.cellH - req) * k,
+      pl.i,
+      pl.j,
       p.moduleRotationDeg * DEG2RAD + fieldAngleLocal(ctx, pl, f),
     )
+    if (!local) return
     if (overlap) {
       const emitted = emitElement(ctx, guard, pl, local, adjust)
       if (emitted) overlap.add(emitted)
@@ -2221,4 +2268,96 @@ function buildModule(ctx: Ctx, guard: BridgeGuard): void {
     }
     emitElement(ctx, guard, pl, local)
   })
+}
+
+/** Tope de posiciones candidatas del reparto adaptativo (anti-congelamiento). */
+const MAX_ADAPTIVE_CANDIDATES = 80000
+
+/**
+ * Densidad adaptativa (`moduleAdaptive`): sin grilla fija. Cada modulo toma
+ * su tamano del campo y se ubica lo mas cerca posible de los ya colocados,
+ * siempre a `req` (separacion + kerf) de sus cajas: donde los modulos son
+ * chicos (lejos del atractor) entran muchos mas y la densidad sube.
+ *
+ * Candidatos en una grilla hexagonal fina (medio paso del modulo mas chico),
+ * colocados de MAYOR a menor tamano (los grandes primero, los chicos
+ * rellenan). La separacion se mide entre las CAJAS de los modulos (giradas
+ * como se ven): un modulo chico no se mete en el hueco de uno grande.
+ */
+function packModulesAdaptive(
+  ctx: Ctx,
+  guard: BridgeGuard,
+  req: number,
+  minExtent: number,
+  build: (t: number, i: number, j: number, pl: Placement, f: FieldAt) => Shape[] | null,
+): void {
+  const sb = polygonBounds(ctx.sheet.outer)
+  const w = sb.maxX - sb.minX
+  const h = sb.maxZ - sb.minZ
+  let step = Math.max(MIN_FEATURE_MM, (minExtent + req) / 2)
+  const count = (w / step) * (h / (step * 0.866))
+  if (count > MAX_ADAPTIVE_CANDIDATES) step *= Math.sqrt(count / MAX_ADAPTIVE_CANDIDATES)
+  const rowStep = step * (Math.sqrt(3) / 2)
+
+  const candidates: {
+    x: number
+    z: number
+    i: number
+    j: number
+    t: number
+    f: FieldAt
+  }[] = []
+  for (let j = 0, z = sb.minZ; z <= sb.maxZ; j++, z += rowStep) {
+    for (let i = 0, x = sb.minX + (j % 2 ? step / 2 : 0); x <= sb.maxX; i++, x += step) {
+      if (!pointInBoundary(x, z, ctx.sheet)) continue
+      const f = fieldAt(ctx, x, z)
+      const t = cutWeight(ctx, f.value)
+      if (t !== null) candidates.push({ x, z, i, j, t, f })
+    }
+  }
+  // los mas grandes primero (t mayor = mas cerca del atractor, salvo que
+  // "lejos" sea mas grande que "cerca": se ordena por el tamano real).
+  const size = (t: number) => lerp(ctx.params.moduleSizeFar, ctx.params.moduleSizeNear, t)
+  candidates.sort((a, b) => size(b.t) - size(a.t))
+
+  // cajas ya colocadas: separacion `req` entre ellas (cerradas, sin kerf extra).
+  const boxes = createBridgeGuard(req, 0)
+  for (const c of candidates) {
+    if (ctx.out.length >= MAX_ELEMENTS) break
+    const pl: Placement = {
+      x: c.x,
+      z: c.z,
+      angle: 0,
+      cellW: 0,
+      cellH: 0,
+      i: c.i,
+      j: c.j,
+      map: (lx, lz) => [c.x + lx, c.z + lz],
+      warped: false,
+    }
+    const local = build(c.t, c.i, c.j, pl, c.f)
+    if (!local) continue
+    let minX = Infinity
+    let maxX = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+    for (const s of local)
+      for (const [x, z] of s.points) {
+        minX = Math.min(minX, x)
+        maxX = Math.max(maxX, x)
+        minZ = Math.min(minZ, z)
+        maxZ = Math.max(maxZ, z)
+      }
+    const box: Shape = {
+      points: [
+        [c.x + minX, c.z + minZ],
+        [c.x + maxX, c.z + minZ],
+        [c.x + maxX, c.z + maxZ],
+        [c.x + minX, c.z + maxZ],
+      ],
+      closed: true,
+    }
+    if (!boxes.fits([box])) continue
+    if (emitElement(ctx, guard, pl, local)) boxes.add([box])
+  }
 }

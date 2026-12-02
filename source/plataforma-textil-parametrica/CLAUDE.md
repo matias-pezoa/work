@@ -480,6 +480,17 @@ atractores/campo de ninguno de los dos modos.
   se estira a ancho x alto (comportamiento anterior). El panel calcula el
   paso (`modulePitch`) con la misma formula y se lo pasa al ModuleEditor
   (prop `pitch`, en unidades de la celda de dibujo).
+  DENSIDAD ADAPTATIVA (`moduleAdaptive`, casilla, apagada por defecto): sin
+  grilla fija (`packModulesAdaptive`). Candidatos en grilla hexagonal fina
+  (medio paso del modulo mas chico, tope `MAX_ADAPTIVE_CANDIDATES`), de
+  mayor a menor tamano; cada modulo se acepta si su CAJA (girada como se
+  ve) queda a separacion + kerf de las cajas ya colocadas (bridge guard
+  aparte con esas cajas). Cajas y no geometria exacta: asi un chico no se
+  mete en el hueco de una "N" (queda ordenado). Ignora desfase de filas,
+  disposicion radial y booleano (el panel oculta desfase y booleano).
+  Medido: zigzag 47 mm, lejos 0.15, pieza 650x900: grilla 257 cortes ->
+  adaptativa 1565 en ~225 ms. Pedido del usuario: con la grilla fija los
+  modulos chicos (lejos del atractor) quedaban sueltos.
   CENTRO (radial / simetria / capas al centro): boton "Volver el centro al
   medio de la pieza" (LaserPanel, `resetCenterButton`: junto a los anillos
   en radial, o bajo los sliders del centro). Al arrastrar la cruz en

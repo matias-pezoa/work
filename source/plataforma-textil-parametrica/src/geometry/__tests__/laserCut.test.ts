@@ -474,3 +474,68 @@ describe('modulo: mantener proporcion', () => {
     expect(minInteriorGap(r.paths)).toBeCloseTo(5 + DEFAULT_LASER.kerfMm, 3)
   })
 })
+
+describe('modulo: densidad adaptativa', () => {
+  const square = {
+    paths: [
+      {
+        points: [
+          [-0.5, -0.5],
+          [0.5, -0.5],
+          [0.5, 0.5],
+          [-0.5, 0.5],
+        ] as Vec2[],
+        closed: true,
+      },
+    ],
+  }
+  const params = (extra: Partial<LaserParams>): LaserParams => ({
+    ...DEFAULT_LASER,
+    family: 'module',
+    module: square,
+    moduleProportional: true,
+    moduleWMm: 30,
+    moduleGapMm: 4,
+    moduleSizeFar: 0.2,
+    moduleSizeNear: 1,
+    alignToField: false,
+    distribution: 'full',
+    sheetWidthMm: 300,
+    sheetHeightMm: 300,
+    edgeMarginMm: 5,
+    ...extra,
+  })
+  const att = [
+    createAttractor(new THREE.Vector3(0, 0, 0), { radius: 10, falloff: 'linear' }),
+  ]
+  const sides = (r: ReturnType<typeof buildLaserCut>) =>
+    r.paths
+      .filter((p) => p.layer === 'calado')
+      .map(
+        (p) =>
+          Math.max(...p.points.map(([x]) => x)) - Math.min(...p.points.map(([x]) => x)),
+      )
+
+  it('lejos del atractor (modulos chicos) entran muchos mas que con la grilla fija', () => {
+    const grid = buildLaserCut(att, params({}))
+    const ad = buildLaserCut(att, params({ moduleAdaptive: true }))
+    expect(ad.calados).toBeGreaterThan(2 * grid.calados)
+  })
+
+  it('mantiene la separacion entre modulos', () => {
+    const r = buildLaserCut(att, params({ moduleAdaptive: true }))
+    expect(minInteriorGap(r.paths)).toBeGreaterThanOrEqual(4 - 1e-6)
+  })
+
+  it('la escala sigue al campo: hay modulos grandes cerca y chicos lejos', () => {
+    const s = sides(buildLaserCut(att, params({ moduleAdaptive: true })))
+    expect(Math.max(...s)).toBeGreaterThan(20)
+    expect(Math.min(...s)).toBeLessThan(10)
+  })
+
+  it('es determinista', () => {
+    const a = buildLaserCut(att, params({ moduleAdaptive: true }))
+    const b = buildLaserCut(att, params({ moduleAdaptive: true }))
+    expect(a.paths).toEqual(b.paths)
+  })
+})

@@ -410,13 +410,36 @@ export function LaserPanel({
             Mantener proporcion del modulo
           </label>
         )}
-        {(family === 'module' && laser.moduleProportional
+        {family === 'module' && (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={laser.moduleAdaptive}
+                onChange={() => setOption('moduleAdaptive', !laser.moduleAdaptive)}
+              />
+              Densidad adaptativa
+            </label>
+            <p className="hint">
+              {laser.moduleAdaptive
+                ? 'Sin grilla fija: cada modulo se ubica lo mas cerca posible de los demas, a la separacion elegida. Donde son chicos (lejos del atractor) entran muchos mas.'
+                : 'Apagado: grilla fija, con el paso del modulo mas grande.'}
+            </p>
+          </>
+        )}
+        {(family === 'module'
           ? FAMILY_UI_PARAMS.module
-              .filter((p) => p.key !== 'moduleHMm')
-              .map((p) => (p.key === 'moduleWMm' ? { ...p, label: 'Modulo: tamano' } : p))
+              .filter((p) => !(laser.moduleProportional && p.key === 'moduleHMm'))
+              // sin grilla fija no hay filas que desfasar.
+              .filter((p) => !(laser.moduleAdaptive && p.key === 'moduleStagger'))
+              .map((p) =>
+                laser.moduleProportional && p.key === 'moduleWMm'
+                  ? { ...p, label: 'Modulo: tamano' }
+                  : p,
+              )
           : FAMILY_UI_PARAMS[family]
         ).map(slider)}
-        {family === 'module' && (
+        {family === 'module' && !laser.moduleAdaptive && (
           <>
             <label className="check">
               <input
