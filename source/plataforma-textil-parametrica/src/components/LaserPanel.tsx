@@ -4,6 +4,7 @@ import { useAppStore } from '../state/store'
 import { importImageFile } from '../io/importImage'
 import { IMAGE_MODE_LABELS, type ImageMode } from '../geometry/laserImage'
 import { ParamSlider } from './ParamSlider'
+import { Tip } from './Tip'
 import { AttractorEditor } from './AttractorEditor'
 import { ModuleEditor } from './ModuleEditor'
 import { useAttractorSet } from '../state/attractorSets'
@@ -238,6 +239,7 @@ export function LaserPanel({
     <ParamSlider
       key={p.key}
       param={p}
+      tip={sliderTips[p.key]}
       value={
         p.key === 'moduleGapYMm' && !laser.moduleSeparateGaps
           ? laser.moduleGapMm
@@ -247,6 +249,27 @@ export function LaserPanel({
     />
   )
 
+  // el generador nunca deja un corte a menos del puente (+ medio kerf) del borde.
+  const marginFloorMm = result.bridgeMm + Math.max(0, laser.kerfMm) / 2
+  // descripciones de algunos sliders: aparecen al pasar el mouse por el nombre.
+  const gapTip =
+    'De -40 a 40 mm. Los valores negativos intercalan los modulos; puedes escribirlos directamente en el valor numerico.'
+  const sliderTips: Partial<Record<LaserParam['key'], ReactNode>> = {
+    edgeMarginMm: (
+      <>
+        Zona libre de cortes junto al borde. Si el molde ya trae 1 cm de costura, 20 mm
+        deja 1 cm libre dentro de la linea de costura para coser.
+        {laser.edgeMarginMm < marginFloorMm &&
+          ` Minimo real: ${marginFloorMm.toFixed(1)} mm (el puente de material, para que ningun calado corte el borde).`}
+      </>
+    ),
+    moduleGapMm: gapTip,
+    moduleGapYMm: gapTip,
+    centerXMm:
+      'El centro tambien se arrastra en la vista (cruz); doble clic sobre ella la devuelve al centro de la pieza.',
+    imgScale: 'La imagen cubre la pieza: usa zoom y desplazamiento para encuadrarla.',
+  }
+
   const who = surnameSlug(surname)
   const filename = specimen
     ? specimenFileName(surname, specimenNumber)
@@ -255,8 +278,6 @@ export function LaserPanel({
       : family === 'hinge'
         ? `corte-laser-bisagra-${laser.hingePattern}`
         : `corte-laser-${family}`
-  // el generador nunca deja un corte a menos del puente (+ medio kerf) del borde.
-  const marginFloorMm = result.bridgeMm + Math.max(0, laser.kerfMm) / 2
   // paso de la grilla de modulos, en unidades de la celda de dibujo (mismo
   // calculo que buildModule): el editor dibuja a los vecinos a esa distancia.
   const moduleReq = Math.max(laser.moduleGapMm, result.bridgeMm) + laser.kerfMm
@@ -338,7 +359,17 @@ export function LaserPanel({
   return (
     <div className="panel">
       <section>
-        <h3>1 · Pieza</h3>
+        <h3>
+          <Tip
+            text={
+              specimen
+                ? 'Un cuadrado de 20 x 20 cm listo para cortar. Disena el patron como en cualquier pieza.'
+                : 'Elige el tamano de la pieza o importa su contorno (SVG, DXF o PDF).'
+            }
+          >
+            1 · Pieza
+          </Tip>
+        </h3>
         <div className="seg">
           <button
             type="button"
@@ -355,20 +386,9 @@ export function LaserPanel({
             Otra medida o forma
           </button>
         </div>
-        <p className="hint">
-          {specimen
-            ? 'Un cuadrado de 20 x 20 cm listo para cortar. Disena el patron como en cualquier pieza.'
-            : 'Elige el tamano de la pieza o importa su contorno desde un SVG.'}
-        </p>
         {!specimen && !baseShape && family !== 'footprint' && SHEET_UI_PARAMS.map(slider)}
         {!specimen && <BaseShapeImporter />}
         {slider(EDGE_MARGIN_PARAM)}
-        <p className="hint">
-          Zona libre de cortes junto al borde. Si el molde ya trae 1 cm de costura, 20 mm
-          deja 1 cm libre dentro de la linea de costura para coser.
-          {laser.edgeMarginMm < marginFloorMm &&
-            ` Minimo real: ${marginFloorMm.toFixed(1)} mm (el puente de material, para que ningun calado corte el borde).`}
-        </p>
         {family !== 'footprint' && family !== 'layers' && (
           <>
             <label className="check">
@@ -377,22 +397,29 @@ export function LaserPanel({
                 checked={laser.edgeClip}
                 onChange={() => setOption('edgeClip', !laser.edgeClip)}
               />
-              Recortar en el margen (no eliminar)
+              <Tip
+                text={
+                  <>
+                    Encendido: los modulos que cruzan el margen se recortan justo en su
+                    linea (el patron llega hasta el margen sin pasarlo). Apagado: un
+                    modulo que cruza el margen se elimina completo.
+                    {laser.edgeClip &&
+                      result.clippedByEdge > 0 &&
+                      ` Ahora: ${result.clippedByEdge} recortado(s).`}
+                  </>
+                }
+              >
+                Recortar en el margen (no eliminar)
+              </Tip>
             </label>
-            <p className="hint">
-              {laser.edgeClip
-                ? 'Los modulos que cruzan el margen se recortan justo en su linea: el patron llega hasta el margen sin pasarlo.'
-                : 'Apagado: un modulo que cruza el margen se elimina completo.'}
-              {laser.edgeClip &&
-                result.clippedByEdge > 0 &&
-                ` ${result.clippedByEdge} recortado(s).`}
-            </p>
           </>
         )}
       </section>
 
       <section>
-        <h3>2 · Patron</h3>
+        <h3>
+          <Tip text={FAMILY_HINTS[family]}>2 · Patron</Tip>
+        </h3>
         <div className="seg seg-grid seg-grid-3">
           {(Object.keys(FAMILY_LABELS) as LaserFamily[]).map((f) => (
             <button
@@ -405,7 +432,6 @@ export function LaserPanel({
             </button>
           ))}
         </div>
-        <p className="hint">{FAMILY_HINTS[family]}</p>
         {family === 'footprint' && spikeCount === 0 && (
           <p className="hint error">
             El modo Volumen no tiene puas: no hay huellas que cortar.
@@ -441,7 +467,16 @@ export function LaserPanel({
                   className={laser.layerJoin === j ? 'active' : ''}
                   onClick={() => setOption('layerJoin', j)}
                 >
-                  {LAYER_JOIN_LABELS[j]}
+                  <Tip
+                    focusable={false}
+                    text={
+                      j === 'center'
+                        ? 'Las capas rodean el centro (la cruz en la vista) y comparten un agujero central.'
+                        : 'Las capas nacen de la arista elegida, como hojas de un cuaderno.'
+                    }
+                  >
+                    {LAYER_JOIN_LABELS[j]}
+                  </Tip>
                 </button>
               ))}
             </div>
@@ -459,11 +494,6 @@ export function LaserPanel({
                 ))}
               </div>
             )}
-            <p className="hint">
-              {laser.layerJoin === 'center'
-                ? 'Las capas rodean el centro (la cruz en la vista) y comparten un agujero central.'
-                : 'Las capas nacen de la arista elegida, como hojas de un cuaderno.'}
-            </p>
             {layersUiParams(laser.layerJoin).map(slider)}
           </>
         )}
@@ -487,7 +517,9 @@ export function LaserPanel({
               checked={laser.moduleProportional}
               onChange={() => setOption('moduleProportional', !laser.moduleProportional)}
             />
-            Mantener proporcion del modulo
+            <Tip text="El dibujo se agranda igual en ancho y alto, sin deformar la geometria original.">
+              Mantener proporcion del modulo
+            </Tip>
           </label>
         )}
         {family === 'module' && (
@@ -498,13 +530,10 @@ export function LaserPanel({
                 checked={laser.moduleAdaptive}
                 onChange={() => setOption('moduleAdaptive', !laser.moduleAdaptive)}
               />
-              Densidad adaptativa
+              <Tip text="Sin grilla fija: los modulos se acomodan en filas, cada uno a la separacion elegida del anterior segun su tamano. Donde son chicos las filas se juntan y entran muchos mas. Apagado: grilla fija, con el paso del modulo mas grande.">
+                Densidad adaptativa
+              </Tip>
             </label>
-            <p className="hint">
-              {laser.moduleAdaptive
-                ? 'Sin grilla fija: los modulos se acomodan en filas, cada uno a la separacion elegida del anterior segun su tamano. Donde son chicos las filas se juntan y entran muchos mas.'
-                : 'Apagado: grilla fija, con el paso del modulo mas grande.'}
-            </p>
             {
               <>
                 <label className="check">
@@ -513,13 +542,10 @@ export function LaserPanel({
                     checked={laser.moduleAnchor}
                     onChange={() => setOption('moduleAnchor', !laser.moduleAnchor)}
                   />
-                  Anclar al atractor
+                  <Tip text="En el punto atractor queda un modulo derecho y todas las filas crecen desde el (con varios puntos, desde el primero de la lista); al orientar por atractores, los modulos apuntan hacia el punto. Las lineas atractoras no anclan. Apagado: las filas crecen desde el centro de la pieza.">
+                    Anclar al atractor
+                  </Tip>
                 </label>
-                <p className="hint">
-                  {laser.moduleAnchor
-                    ? 'En el punto atractor queda un modulo derecho y todas las filas crecen desde el (con varios puntos, desde el primero de la lista); al orientar por atractores, los modulos apuntan hacia el punto. Las lineas atractoras no anclan.'
-                    : 'Apagado: las filas crecen desde el centro de la pieza.'}
-                </p>
               </>
             }
           </>
@@ -534,12 +560,6 @@ export function LaserPanel({
               )
           : FAMILY_UI_PARAMS[family]
         ).map(slider)}
-        {family === 'module' && (
-          <p className="hint">
-            Separacion horizontal y vertical: de -40 a 40 mm. Los valores negativos
-            intercalan los modulos; puedes escribirlos directamente en el valor numerico.
-          </p>
-        )}
         {family === 'module' && !laser.moduleAdaptive && (
           <>
             <label className="check">
@@ -548,16 +568,21 @@ export function LaserPanel({
                 checked={laser.moduleBoolean}
                 onChange={() => setOption('moduleBoolean', !laser.moduleBoolean)}
               />
-              Recortar solapes (booleano)
+              <Tip
+                text={
+                  <>
+                    Si un modulo choca con otro (girado o mas grande que su lugar), se le
+                    resta la zona a menos de la separacion: entre ambos queda siempre la
+                    separacion. Apagado: el modulo se achica hasta entrar en su lugar.
+                    {laser.moduleBoolean &&
+                      result.clippedByOverlap > 0 &&
+                      ` Ahora: ${result.clippedByOverlap} recortado(s).`}
+                  </>
+                }
+              >
+                Recortar solapes (booleano)
+              </Tip>
             </label>
-            <p className="hint">
-              {laser.moduleBoolean
-                ? 'Si un modulo choca con otro (girado o con "Tamano" mayor a 1), se le resta la zona a menos de la separacion: entre ambos queda siempre la separacion.'
-                : 'Apagado: un modulo que chocaria con su vecino se achica hasta entrar en su lugar.'}
-              {laser.moduleBoolean &&
-                result.clippedByOverlap > 0 &&
-                ` ${result.clippedByOverlap} recortado(s).`}
-            </p>
           </>
         )}
 
@@ -586,7 +611,21 @@ export function LaserPanel({
 
       {usesField && (
         <section>
-          <h3>3 · Donde cambia el patron</h3>
+          <h3>
+            <Tip
+              text={
+                <>
+                  <b>{DISTRIBUTION_LABELS.uniform}:</b> {DISTRIBUTION_HINTS.uniform}
+                  <br />
+                  <b>{DISTRIBUTION_LABELS.full}:</b> {DISTRIBUTION_HINTS.full}
+                  <br />
+                  <b>{DISTRIBUTION_LABELS.field}:</b> {DISTRIBUTION_HINTS.field}
+                </>
+              }
+            >
+              3 · Donde cambia el patron
+            </Tip>
+          </h3>
           <div className="seg">
             {(Object.keys(DISTRIBUTION_LABELS) as LaserDistribution[]).map((d) => (
               <button
@@ -599,7 +638,6 @@ export function LaserPanel({
               </button>
             ))}
           </div>
-          <p className="hint">{DISTRIBUTION_HINTS[laser.distribution]}</p>
           {laser.distribution !== 'uniform' && FIELD_LASER_UI_PARAMS.map(slider)}
           <label className="check">
             <input
@@ -631,7 +669,9 @@ export function LaserPanel({
               checked={laserGuides}
               onChange={(e) => useAppStore.setState({ laserGuides: e.target.checked })}
             />
-            Mostrar guias de colocacion
+            <Tip text="Centro y cuartos de la caja de la figura. Las guias no se exportan.">
+              Mostrar guias de colocacion
+            </Tip>
           </label>
           <label className="check">
             <input
@@ -644,9 +684,6 @@ export function LaserPanel({
             />
             Ajustar atractores a las guias
           </label>
-          <p className="hint">
-            Centro y cuartos de la caja de la figura. Las guias no se exportan.
-          </p>
           <AttractorEditor
             set={attractorSet}
             planeSize={editorPlaneSize}
@@ -685,14 +722,10 @@ export function LaserPanel({
                       checked={laser.gridFitContour ?? false}
                       onChange={() => setOption('gridFitContour', !laser.gridFitContour)}
                     />
-                    Ajustar grilla al contorno
+                    <Tip text="Deforma la grilla y los trazos completos para adaptarlos al contorno exterior. Los agujeros se conservan como zonas sin corte. En modulos, usa grilla fija. Las zonas muy comprimidas pueden perder elementos para respetar la separacion.">
+                      Ajustar grilla al contorno
+                    </Tip>
                   </label>
-                  <p className="hint">
-                    Deforma la grilla y los trazos completos para adaptarlos al contorno
-                    exterior. Los agujeros se conservan como zonas sin corte. En modulos,
-                    usa grilla fija. Las zonas muy comprimidas pueden perder elementos
-                    para respetar la separacion.
-                  </p>
                 </>
               )}
               {laser.layout === 'radial' && (
@@ -713,7 +746,7 @@ export function LaserPanel({
           )}
           {usesCellFlip && (
             <>
-              <p className="hint">Alternancia de celdas</p>
+              <h4>Alternancia de celdas</h4>
               <div className="seg seg-grid seg-grid-3">
                 {(Object.keys(CELL_FLIP_LABELS) as CellFlip[]).map((c) => (
                   <button
@@ -728,7 +761,16 @@ export function LaserPanel({
               </div>
             </>
           )}
-          <p className="hint">Simetria (copia los atractores)</p>
+          <h4>
+            <Tip
+              text={
+                SYMMETRY_HINT[laser.symmetry] ||
+                'Copia los atractores con espejos o giros alrededor del centro.'
+              }
+            >
+              Simetria (copia los atractores)
+            </Tip>
+          </h4>
           <div className="seg seg-grid seg-grid-3">
             {(Object.keys(SYMMETRY_LABELS) as LaserSymmetry[]).map((s) => (
               <button
@@ -741,25 +783,18 @@ export function LaserPanel({
               </button>
             ))}
           </div>
-          {SYMMETRY_HINT[laser.symmetry] && (
-            <p className="hint">{SYMMETRY_HINT[laser.symmetry]}</p>
-          )}
           {(laser.symmetry === 'rotational' || laser.symmetry === 'kaleido') &&
             slider(SYMMETRY_ORDER_PARAM)}
           {usesCenter && (
             <>
               {CENTER_UI_PARAMS.map(slider)}
-              <p className="hint">
-                El centro tambien se arrastra en la vista (cruz); doble clic sobre ella la
-                devuelve al centro de la pieza.
-              </p>
               {/* en radial el boton ya esta junto a los anillos */}
               {!(usesElements && laser.layout === 'radial') && resetCenterButton}
             </>
           )}
           {laser.distribution !== 'uniform' && (
             <>
-              <p className="hint">Varios atractores juntos</p>
+              <h4>Varios atractores juntos</h4>
               <div className="seg">
                 <button
                   type="button"
@@ -782,7 +817,21 @@ export function LaserPanel({
       )}
 
       <section>
-        <h3>{usesField ? '4' : '3'} · Exportar</h3>
+        <h3>
+          <Tip
+            text={
+              <>
+                AI = Illustrator 3, el formato que leen RDWorks y LightBurn. PDF vectorial
+                a escala real, con una capa por tipo de corte. Colores: calados azul,
+                cortes verde, contorno rojo (se corta al final). JPG = imagen en un solo
+                color para mostrar o compartir (no para cortar), con los calados rellenos.
+                Cada archivo lleva el proyecto adentro: se puede volver a abrir y editar.
+              </>
+            }
+          >
+            {usesField ? '4' : '3'} · Exportar
+          </Tip>
+        </h3>
         <label className="param">
           <span className="param-label">Apellido</span>
           <input
@@ -842,7 +891,15 @@ export function LaserPanel({
         )}
         <label className="check">
           <input type="checkbox" checked={forClo} onChange={() => setForClo(!forClo)} />
-          Para CLO3D: cerrar los cortes abiertos
+          <Tip
+            text={
+              openCuts > 0
+                ? `${openCuts} corte(s) de una sola linea salen como un poligono cerrado de ${cloSlotMm.toFixed(2)} mm de ancho, para poder cortarlos en CLO3D. Los que se tocan (cruces, tripodes) salen como un solo contorno. Calados y contorno no cambian.`
+                : 'CLO3D solo corta poligonos cerrados. Este patron no tiene cortes de una sola linea: el archivo sale igual.'
+            }
+          >
+            Para CLO3D: cerrar los cortes abiertos
+          </Tip>
         </label>
         {forClo && (
           <>
@@ -851,11 +908,6 @@ export function LaserPanel({
               value={cloSlotMm}
               onChange={setCloSlotMm}
             />
-            <p className="hint">
-              {openCuts > 0
-                ? `${openCuts} corte(s) de una sola linea salen como un poligono cerrado de ${cloSlotMm.toFixed(2)} mm de ancho, para poder cortarlos en CLO3D. Los que se tocan (cruces, tripodes) salen como un solo contorno. Calados y contorno no cambian.`
-                : 'Este patron no tiene cortes de una sola linea: el archivo sale igual.'}
-            </p>
           </>
         )}
         {canCrop && (
@@ -866,15 +918,12 @@ export function LaserPanel({
                 checked={crop.enabled}
                 onChange={() => setCrop({ enabled: !crop.enabled })}
               />
-              Recortar una probeta de esta pieza
+              <Tip text="Arrastra el recuadro punteado en la vista hasta la parte del calado que quieres probar. Los cortes que cruzan su borde se recortan al margen interior.">
+                Recortar una probeta de esta pieza
+              </Tip>
             </label>
             {crop.enabled && (
               <>
-                <p className="hint">
-                  Arrastra el recuadro punteado en la vista hasta la parte del calado que
-                  quieres probar. Los cortes que cruzan su borde se recortan al margen
-                  interior.
-                </p>
                 <ParamSlider
                   param={CROP_W_PARAM}
                   value={crop.w}
@@ -1073,13 +1122,6 @@ export function LaserPanel({
                 : 'Empaquetar todo (ZIP)'}
           </button>
         </div>
-        <p className="hint">
-          AI = Illustrator 3, el formato que leen RDWorks y LightBurn. PDF vectorial a
-          escala real, con una capa por tipo de corte. Colores: calados azul, cortes
-          verde, contorno rojo (se corta al final). JPG = imagen en un solo color para
-          mostrar o compartir (no para cortar): negro sobre blanco o blanco sobre negro,
-          con los calados rellenos.
-        </p>
         <details className="more nested">
           <summary>Detalle tecnico</summary>
           <dl className="stats">
@@ -1109,12 +1151,13 @@ export function LaserPanel({
 
       {family === 'hinge' && (
         <details className="more">
-          <summary>Muestrario de bisagras</summary>
-          <p className="hint">
-            Tarjetas de 60 x 90 mm para comparar en el material: el patron actual con
-            separaciones de {SWATCH_SPACINGS_MM[0]} a{' '}
-            {SWATCH_SPACINGS_MM[SWATCH_SPACINGS_MM.length - 1]} mm, o todos los patrones.
-          </p>
+          <summary>
+            <Tip
+              text={`Tarjetas de 60 x 90 mm para comparar en el material: el patron actual con separaciones de ${SWATCH_SPACINGS_MM[0]} a ${SWATCH_SPACINGS_MM[SWATCH_SPACINGS_MM.length - 1]} mm, o todos los patrones.`}
+            >
+              Muestrario de bisagras
+            </Tip>
+          </summary>
           <div className="row">
             <button type="button" onClick={() => downloadSwatch('spacing')}>
               Separaciones
@@ -1208,9 +1251,6 @@ function ImageImporter({ slider }: { slider: (p: LaserParam) => ReactNode }) {
             alt=""
             style={laser.imgInvert ? { filter: 'invert(1)' } : undefined}
           />
-          <p className="hint">
-            La imagen cubre la pieza: usa zoom y desplazamiento para encuadrarla.
-          </p>
           {IMAGE_TONE_UI_PARAMS.map(slider)}
           <label className="check">
             <input

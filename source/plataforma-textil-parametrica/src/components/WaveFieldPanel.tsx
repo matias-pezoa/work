@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useAppStore } from '../state/store'
 import type { WaveNumericKey } from '../state/store'
 import { ParamSlider } from './ParamSlider'
+import { Tip } from './Tip'
 import { AttractorEditor } from './AttractorEditor'
 import { useAttractorSet } from '../state/attractorSets'
 import { BaseShapeImporter } from './BaseShapeImporter'
@@ -43,47 +44,60 @@ export function WaveFieldPanel({ result }: WaveFieldPanelProps) {
   return (
     <div className="panel">
       <section>
-        <h3>Factibilidad de impresion (FDM)</h3>
-        <p className="hint">
-          Cada costilla es una pieza solida INDEPENDIENTE (un corte/contour, no un calado
-          CNC): nace en y = 0 y no hay ninguna plancha de base que las una — la base es la
-          tela que ya esta puesta en la cama de impresion. Las costillas siguen la
-          direccion de los atractores (lineas de flujo), pero dos costillas nunca se
-          acercan a menos de su espesor + aire: si convergen, una se corta ahi. Espesor de
-          costilla minimo {MIN_RIB_THICKNESS_MM}mm (se recorta si no entra en la
-          separacion pedida, se avisa abajo); separacion minima entre ejes{' '}
-          {MIN_SPACING_MM}mm; longitud de onda minima {MIN_WAVELENGTH_MM}mm. Al no tener
-          voladizo real (son paredes casi verticales, el perfil solo sube y baja dentro de
-          la pared) no hace falta recortar la amplitud por angulo — el riesgo en este modo
-          es la esbeltez (costillas muy altas y finas pueden vibrar o desprenderse),
-          reportada abajo. Con "Altura minima (valle)" en 0, las zonas sin influencia de
-          ningun atractor quedan directamente vacias (sin material) en vez de mostrar una
-          costilla plana.
-        </p>
+        <h3>
+          <Tip
+            text={
+              <>
+                Cada costilla es una pieza solida INDEPENDIENTE (un corte/contour, no un
+                calado CNC): nace en y = 0 y no hay ninguna plancha de base que las una —
+                la base es la tela que ya esta puesta en la cama de impresion. Las
+                costillas siguen la direccion de los atractores (lineas de flujo), pero
+                dos costillas nunca se acercan a menos de su espesor + aire: si convergen,
+                una se corta ahi. Espesor de costilla minimo {MIN_RIB_THICKNESS_MM}mm (se
+                recorta si no entra en la separacion pedida, se avisa abajo); separacion
+                minima entre ejes {MIN_SPACING_MM}mm; longitud de onda minima{' '}
+                {MIN_WAVELENGTH_MM}mm. Al no tener voladizo real (son paredes casi
+                verticales, el perfil solo sube y baja dentro de la pared) no hace falta
+                recortar la amplitud por angulo — el riesgo en este modo es la esbeltez
+                (costillas muy altas y finas pueden vibrar o desprenderse), reportada
+                abajo. Con "Altura minima (valle)" en 0, las zonas sin influencia de
+                ningun atractor quedan directamente vacias (sin material) en vez de
+                mostrar una costilla plana.
+              </>
+            }
+          >
+            Factibilidad de impresion (FDM)
+          </Tip>
+        </h3>
       </section>
 
       <BaseShapeImporter />
 
       <section>
-        <h3>Panel y ondas</h3>
-        {baseShape && (
-          <p className="hint">
-            Usando la base importada ({baseShape.widthMm.toFixed(0)} x{' '}
-            {baseShape.heightMm.toFixed(0)} mm) en vez del panel cuadrado.
-          </p>
-        )}
+        <h3>
+          <Tip
+            text={
+              baseShape
+                ? `Usando la base importada (${baseShape.widthMm.toFixed(0)} x ${baseShape.heightMm.toFixed(0)} mm) en vez del panel cuadrado.`
+                : undefined
+            }
+          >
+            Panel y ondas
+          </Tip>
+        </h3>
         {WAVE_UI_PARAMS.filter((p) => !baseShape || p.key !== 'planeSize').map((p) => (
           <ParamSlider
             key={p.key}
             param={p}
             value={wave[p.key as WaveNumericKey] as number}
             onChange={set(p.key as WaveNumericKey)}
+            tip={
+              p.key === 'facetsPerWave'
+                ? 'Baja (2-4) da un perfil angular, de segmentos rectos bien marcados; alta (12+) da una curva suave por costilla.'
+                : undefined
+            }
           />
         ))}
-        <p className="hint">
-          "Muestras por onda" baja (2-4) da un perfil angular, de segmentos rectos bien
-          marcados; alta (12+) da una curva suave por costilla.
-        </p>
         <div className="seg">
           <button
             type="button"

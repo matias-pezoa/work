@@ -1,18 +1,21 @@
 /** Slider generico a partir de un descriptor NumberParam, con el valor editable a mano. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Tip } from './Tip'
 import { snapToParam, type NumberParam } from '../utils/params'
 
 interface ParamSliderProps {
   param: NumberParam
   value: number
   onChange: (value: number) => void
+  /** Descripcion desplegable al pasar el mouse por el nombre. */
+  tip?: ReactNode
 }
 
-export function ParamSlider({ param, value, onChange }: ParamSliderProps) {
+export function ParamSlider({ param, value, onChange, tip }: ParamSliderProps) {
   return (
     <label className="param">
       <span className="param-label">
-        {param.label}
+        <Tip text={tip}>{param.label}</Tip>
         <span className="param-value">
           <NumberField
             value={value}

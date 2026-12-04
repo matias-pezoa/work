@@ -16,6 +16,7 @@ import type { FalloffType, WaveMode } from '../geometry/attractionField'
 import type { NumberParam } from '../utils/params'
 import { useAppStore } from '../state/store'
 import type { AttractorSet } from '../state/attractorSets'
+import { Tip } from './Tip'
 
 interface AttractorEditorProps {
   set: AttractorSet
@@ -120,8 +121,9 @@ export function AttractorEditor({
 
   return (
     <section>
-      <h3>Atractores ({attractors.length})</h3>
-      <p className="hint">{hint}</p>
+      <h3>
+        <Tip text={hint}>Atractores ({attractors.length})</Tip>
+      </h3>
       <div className="seg">
         <button type="button" onClick={addRandom}>
           + Agregar punto
@@ -184,7 +186,21 @@ export function AttractorEditor({
           </div>
           {waveControls && (
             <>
-              <label className="param-label">Onda</label>
+              <label className="param-label">
+                <Tip
+                  text={
+                    selected.kind === 'point'
+                      ? selected.waveMode === 'directional'
+                        ? 'Crestas rectas, cruzadas a la direccion del punto.'
+                        : 'Circulos alrededor del punto. La direccion igual orienta las costillas cercanas.'
+                      : selected.waveMode === 'directional'
+                        ? 'La onda viaja a lo largo de la curva (crestas cruzadas a ella).'
+                        : 'Crestas paralelas a la curva. Las costillas cercanas corren a lo largo de ella.'
+                  }
+                >
+                  Onda
+                </Tip>
+              </label>
               <div className="seg">
                 {(Object.keys(WAVE_MODE_LABELS) as WaveMode[]).map((m) => (
                   <button
@@ -197,15 +213,6 @@ export function AttractorEditor({
                   </button>
                 ))}
               </div>
-              <p className="hint">
-                {selected.kind === 'point'
-                  ? selected.waveMode === 'directional'
-                    ? 'Crestas rectas, cruzadas a la direccion del punto.'
-                    : 'Circulos alrededor del punto. La direccion igual orienta las costillas cercanas.'
-                  : selected.waveMode === 'directional'
-                    ? 'La onda viaja a lo largo de la curva (crestas cruzadas a ella).'
-                    : 'Crestas paralelas a la curva. Las costillas cercanas corren a lo largo de ella.'}
-              </p>
               {selected.kind === 'point' && (
                 <>
                   <ParamSlider

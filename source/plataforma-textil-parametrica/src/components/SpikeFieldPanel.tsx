@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useAppStore } from '../state/store'
 import type { FieldNumericKey } from '../state/store'
 import { ParamSlider } from './ParamSlider'
+import { Tip } from './Tip'
 import { AttractorEditor } from './AttractorEditor'
 import { useAttractorSet } from '../state/attractorSets'
 import { BaseShapeImporter } from './BaseShapeImporter'
@@ -46,33 +47,44 @@ export function SpikeFieldPanel({ result }: SpikeFieldPanelProps) {
   return (
     <div className="panel">
       <section>
-        <h3>Factibilidad de impresion (FDM)</h3>
-        <p className="hint">
-          Los limites de abajo son pisos/techos de fabricacion: ningun slider puede
-          generar una pua no imprimible. Vuelo por capa ≤ {SAFE_OVERHANG_DEG}°, radio de
-          base ≥ {MIN_ROOT_RADIUS_MM}mm (adherencia a la tela), radio de punta ≥{' '}
-          {MIN_TIP_RADIUS_MM}mm (ancho de una linea de extrusion). Las puas nunca se
-          solapan entre si.
-        </p>
-        <p className="hint">
-          Ademas, la inclinacion se recorta SEGUNDA VEZ segun la altura y el ancho de la
-          propia base: una pua alta y angosta hace palanca sobre su punto de apoyo y puede
-          despegarlo de la cama/tela aunque el vuelo por capa sea valido, asi que se
-          inclina menos (o nada) automaticamente. Abajo se cuenta cuantas puas quedaron
-          asi limitadas.
-        </p>
+        <h3>
+          <Tip
+            text={
+              <>
+                Los limites de abajo son pisos/techos de fabricacion: ningun slider puede
+                generar una pua no imprimible. Vuelo por capa ≤ {SAFE_OVERHANG_DEG}°,
+                radio de base ≥ {MIN_ROOT_RADIUS_MM}mm (adherencia a la tela), radio de
+                punta ≥ {MIN_TIP_RADIUS_MM}mm (ancho de una linea de extrusion). Las puas
+                nunca se solapan entre si.
+                <br />
+                <br />
+                Ademas, la inclinacion se recorta SEGUNDA VEZ segun la altura y el ancho
+                de la propia base: una pua alta y angosta hace palanca sobre su punto de
+                apoyo y puede despegarlo de la cama/tela aunque el vuelo por capa sea
+                valido, asi que se inclina menos (o nada) automaticamente. Abajo se cuenta
+                cuantas puas quedaron asi limitadas.
+              </>
+            }
+          >
+            Factibilidad de impresion (FDM)
+          </Tip>
+        </h3>
       </section>
 
       <BaseShapeImporter />
 
       <section>
-        <h3>Base y distribucion</h3>
-        {baseShape && (
-          <p className="hint">
-            Usando la base importada ({baseShape.widthMm.toFixed(0)} x{' '}
-            {baseShape.heightMm.toFixed(0)} mm) en vez del panel cuadrado.
-          </p>
-        )}
+        <h3>
+          <Tip
+            text={
+              baseShape
+                ? `Usando la base importada (${baseShape.widthMm.toFixed(0)} x ${baseShape.heightMm.toFixed(0)} mm) en vez del panel cuadrado.`
+                : undefined
+            }
+          >
+            Base y distribucion
+          </Tip>
+        </h3>
         {FIELD_UI_PARAMS.filter(
           pick(
             baseShape

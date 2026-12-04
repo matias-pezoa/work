@@ -269,6 +269,14 @@ src/
   detalle tecnico, muestrario de bisagras). Sin selector de
   material ni ajustes de kerf/puente en la UI (pedido del usuario): se usan
   los valores por defecto de DEFAULT_LASER, compensados igual. Atractores de ejemplo dentro de la probeta.
+  AYUDAS DESPLEGABLES (pedido del usuario: "solo los titulos"): las
+  descripciones NO van como `<p className="hint">` visibles sino en
+  `components/Tip.tsx` (titulo + marca "?"; el texto aparece al pasar el
+  mouse o al enfocar con Tab; `focusable={false}` dentro de un boton).
+  `ParamSlider` acepta `tip`; en LaserPanel salen del mapa `sliderTips`.
+  Visibles quedan SOLO errores/avisos (`hint error`, "Sin imagen…") y
+  estados cortos (nombre de archivo, "Calculando…", probeta). Al agregar
+  una opcion nueva, su explicacion va en un Tip, no en un parrafo.
 - `geometry/strokeFont.ts`: tipografia de trazo (glifos 4x6) para grabar
   rotulos como vectores en el .ai.
 - `io/exportLaser.ts`: `laserToAi` = Adobe Illustrator 3 (EPSF-1.2,

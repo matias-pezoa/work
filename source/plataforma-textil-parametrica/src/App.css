@@ -186,6 +186,75 @@
   color: var(--gray-1);
 }
 
+/* ---------- ayuda desplegable (titulo + "?"; descripcion al pasar el mouse) ---------- */
+.tip {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: help;
+  outline: none;
+}
+
+.tip-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--gray-3);
+  border-radius: 50%;
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: none;
+  color: var(--gray-2);
+  flex: none;
+  align-self: center;
+}
+
+.tip:hover .tip-mark,
+.tip:focus-visible .tip-mark {
+  border-color: var(--white);
+  color: var(--white);
+}
+
+.tip-body {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: max-content;
+  max-width: 260px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  background: var(--black);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.5;
+  text-transform: none;
+  white-space: normal;
+  color: var(--gray-1);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.12s ease,
+    visibility 0.12s;
+  pointer-events: none;
+}
+
+.tip:hover .tip-body,
+.tip:focus .tip-body,
+.tip:focus-within .tip-body {
+  visibility: visible;
+  opacity: 1;
+}
+
 .hint.error {
   color: var(--white);
   border-left: 1px solid var(--white);

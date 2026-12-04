@@ -10,6 +10,7 @@ import { BASE_FILE_ACCEPT, importBaseFile } from '../io/importBase'
 import type { ImportedBoundary } from '../io/importBoundary'
 import { polygonBounds, type Vec2 } from '../geometry/polygon'
 import { NumberField } from './ParamSlider'
+import { Tip } from './Tip'
 
 export function BaseShapeImporter() {
   const baseShape = useAppStore((s) => s.baseShape)
@@ -39,13 +40,11 @@ export function BaseShapeImporter() {
 
   return (
     <section>
-      <h3>Base personalizada</h3>
-      <p className="hint">
-        Importa un SVG, DXF o PDF vectorial (p. ej. una pieza de patron) para trabajar
-        solo dentro de ese contorno, en vez del panel cuadrado. Un segundo contorno
-        cerrado dentro del primero se trata como agujero (p. ej. una pinza). Si el archivo
-        trae varias piezas, elige con cual trabajar. DXF y PDF conservan su medida real.
-      </p>
+      <h3>
+        <Tip text="Importa un SVG, DXF o PDF vectorial (p. ej. una pieza de patron) para trabajar solo dentro de ese contorno, en vez del panel cuadrado. Un segundo contorno cerrado dentro del primero se trata como agujero (p. ej. una pinza). Si el archivo trae varias piezas, elige con cual trabajar. DXF y PDF conservan su medida real.">
+          Base personalizada
+        </Tip>
+      </h3>
 
       <label htmlFor={inputId} className="file-drop">
         {busy
@@ -126,9 +125,7 @@ function PiecePicker({
 }) {
   return (
     <div className="piece-picker">
-      <p className="hint">
-        {pieces.length} piezas en el archivo: elige con cual trabajar.
-      </p>
+      <h4>{pieces.length} piezas en el archivo</h4>
       <ul>
         {pieces.map((piece, k) => {
           const b = polygonBounds(piece.outer)
