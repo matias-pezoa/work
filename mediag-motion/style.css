@@ -1,0 +1,133 @@
+@font-face{font-family:Display;src:url('fonts/anaktoria-regular.otf')}
+@font-face{font-family:Body;src:url('fonts/akzidenz-grotesk-next-regular.otf')}
+@font-face{font-family:Mono;src:url('fonts/tt-autonomous-mono-trial-regular.ttf')}
+
+:root{--ink:#efefeb;--mut:#8f8f8a;--dim:#55554f;--line:#2f2f2c;--soft:#161615;--ease:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);overflow:hidden;font-family:Body,Arial,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:9px 11px;letter-spacing:inherit}
+button:hover,button:focus-visible{background:var(--ink);color:#000;outline:none}
+
+/* ---------- stage: coordenadas del PDF (1456 x 819) ---------- */
+#viewport{position:fixed;inset:0;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:1456px;height:819px;transform-origin:0 0;overflow:hidden;background:#000}
+#strands,#glitch{position:absolute;inset:0;width:1456px;height:819px;pointer-events:none}
+#glitch{z-index:5;mix-blend-mode:difference}
+#slides{position:absolute;inset:0;z-index:2}
+.slide{position:absolute;inset:0}
+.abs{position:absolute}
+.full{position:absolute;left:0;top:0;width:1456px;height:819px;overflow:visible}
+
+/* ---------- tipografía ---------- */
+.d{font-family:Display,Georgia,serif;font-weight:400}
+.m{font-family:Mono,monospace}
+.title{position:absolute;left:65px;top:76px;margin:0;font:400 50px/1.05 Display,Georgia,serif;white-space:nowrap}
+.tag{position:absolute;right:66px;top:35px;font:13px Mono,monospace;letter-spacing:.16em;padding:0 16px 9px;border-bottom:1px solid #cfcfca}
+.lbl{font:12px Mono,monospace;letter-spacing:.2em;color:var(--mut);text-transform:uppercase;white-space:nowrap}
+.lbl.w{color:var(--ink)}
+.src{position:absolute;left:65px;top:730px;font:12px Mono,monospace;color:#474744;letter-spacing:.02em;white-space:nowrap}
+.g{color:var(--mut)}
+.dm{color:var(--dim)}
+.s13{font-size:13px}.s14{font-size:14px}.s15{font-size:15px}.s16{font-size:16px}.s17{font-size:17px}.s18{font-size:18px}.s19{font-size:19px}.s20{font-size:20px}
+.lh{line-height:1.28}
+.c{text-align:center}.r{text-align:right}
+.nw{white-space:nowrap}
+.box{border:1px solid #6b6b67}
+.box.b{border-color:var(--ink)}
+.box.dash{border:1px dashed #6b6b67}
+.box.dot{border:1px dotted #6b6b67}
+.fill{background:var(--soft)}
+.hl{background:#141413}
+
+/* tablas */
+.tbl{position:absolute}
+.tbl .row{display:grid;border-bottom:1px solid var(--line);align-items:start}
+.tbl .head{border-bottom:1px solid #4c4c48}
+.tbl .head>*{white-space:nowrap;font:11.5px Mono,monospace;letter-spacing:.12em;color:var(--mut);text-transform:uppercase}
+.tbl .row>*{padding:7px 8px 7px 0}
+
+/* svg */
+svg text{fill:currentColor;font-family:Body,Arial,sans-serif}
+.ln{stroke:#8a8a85;stroke-width:1;fill:none}
+.ln.w{stroke:var(--ink)}
+.ln.k{stroke:var(--ink);stroke-width:3.2}
+.ln.dsh{stroke-dasharray:4 4}
+.ln.dsh2{stroke-dasharray:3 5}
+.dotf{fill:var(--ink)}
+.doth{fill:#000;stroke:#9a9a95;stroke-width:1}
+.pk{fill:var(--ink)}
+.ring{fill:none;stroke:var(--ink);stroke-width:1;transform-box:fill-box;transform-origin:center;animation:ring 2.6s ease-out infinite}
+@keyframes ring{0%{transform:scale(1);opacity:.85}100%{transform:scale(3.6);opacity:0}}
+
+/* ---------- fragmentación ---------- */
+.w{display:inline-block;white-space:nowrap}
+.ch{display:inline-block;white-space:pre;transition:translate .55s var(--ease);will-change:transform}
+.wd{display:inline-block;transition:color .9s ease}
+
+.a.ch{animation:chIn var(--t,1s) var(--ease) var(--d,0ms) both}
+@keyframes chIn{
+  0%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--r)) scale(var(--sx),var(--sy));filter:blur(var(--b,6px))}
+  55%{opacity:1}
+  100%{opacity:1;transform:none;filter:none}}
+.a.wd{animation:wdIn .9s var(--ease) var(--d,0ms) both}
+@keyframes wdIn{0%{opacity:0;transform:translateY(.55em) scaleY(1.9);filter:blur(5px);transform-origin:bottom}100%{opacity:1;transform:none;filter:none}}
+.a.rise{animation:rise .8s var(--ease) var(--d,0ms) both}
+@keyframes rise{0%{opacity:0;transform:translateY(12px);clip-path:inset(0 0 100% 0);filter:blur(3px)}100%{opacity:1;transform:none;clip-path:inset(0 0 -20% 0);filter:none}}
+.a.slx{animation:slx .7s var(--ease) var(--d,0ms) both}
+@keyframes slx{0%{opacity:0;clip-path:inset(0 100% 0 0);transform:translateX(-18px)}100%{opacity:1;clip-path:inset(0 -5% 0 0);transform:none}}
+.a.draw{stroke-dasharray:1 1;stroke-dashoffset:1;animation:draw var(--t,1.1s) cubic-bezier(.65,0,.35,1) var(--d,0ms) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.a.fade{animation:fade .9s ease var(--d,0ms) both}
+@keyframes fade{0%{opacity:0}100%{opacity:1}}
+.a.pop{transform-box:fill-box;transform-origin:center;animation:pop .7s cubic-bezier(.34,1.56,.64,1) var(--d,0ms) both}
+@keyframes pop{0%{opacity:0;transform:scale(0)}100%{opacity:1;transform:scale(1)}}
+.a.grow{transform-origin:left center;animation:grow 1.1s var(--ease) var(--d,0ms) both}
+@keyframes grow{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
+.a.scan{animation:scan .9s steps(9,end) var(--d,0ms) both}
+@keyframes scan{0%{clip-path:inset(0 0 100% 0)}100%{clip-path:inset(0 0 0 0)}}
+.a.glow{animation:glow 1.4s ease var(--d,0ms) both}
+@keyframes glow{0%{color:var(--mut)}100%{color:#fff}}
+.a.hlrow{animation:hlrow 1.6s ease var(--d,0ms) both}
+@keyframes hlrow{0%{background:#000}30%{background:#3a3a37}100%{background:#141413}}
+
+/* salida: fragmentos que explotan, bloques que colapsan en una línea */
+.leave .ch{animation:chOut .55s cubic-bezier(.7,0,.84,0) var(--o,0ms) both!important}
+@keyframes chOut{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(var(--ox),var(--oy)) rotate(var(--or)) scale(.3);filter:blur(5px)}}
+.leave>*:not(.title):not(.cover-title){animation:collapse .45s cubic-bezier(.7,0,.84,0) both!important}
+@keyframes collapse{0%{clip-path:inset(0 0 0 0);opacity:1}70%{clip-path:inset(49.5% 0 49.5% 0);opacity:1}100%{clip-path:inset(50% 0 50% 0);opacity:0;transform:scaleX(1.25)}}
+
+/* micro-glitch en reposo */
+.ch.gl{color:transparent;text-shadow:4px 0 var(--ink),-3px 0 rgba(239,239,235,.35)}
+
+/* portada: bandas de corte */
+.cover-title{position:absolute;margin:0;font:400 152px/1 Display,Georgia,serif;white-space:nowrap;letter-spacing:-.005em}
+.slices .band{position:absolute;inset:0;pointer-events:none;opacity:0}
+.slices.glitching .band{opacity:1;transform:translateX(var(--sx))}
+.slices.glitching>.orig{opacity:0}
+
+/* sin movimiento */
+body.still *,body.still *::before{animation:none!important;transition:none!important}
+body.still .ring{display:none}
+body.still .draw{stroke-dasharray:none!important;stroke-dashoffset:0!important}
+body.still .hlw{color:#fff}
+
+/* ---------- barra ---------- */
+#progress{position:fixed;left:0;right:0;bottom:0;height:2px;z-index:10}
+#progress i{display:block;height:100%;width:0;background:var(--ink);transition:width .6s var(--ease)}
+#bar{position:fixed;left:0;right:0;bottom:2px;height:42px;display:flex;justify-content:space-between;align-items:center;padding:0 14px;font:10px Mono,monospace;letter-spacing:.08em;z-index:10;background:linear-gradient(transparent,#000 60%);opacity:0;transition:opacity .4s}
+body.ui #bar{opacity:1}
+#bar .left{display:flex;gap:18px;align-items:center;color:var(--mut)}
+#bar b{font:400 17px Display,Georgia,serif;color:var(--ink);letter-spacing:0}
+#bar .right{display:flex;align-items:center;gap:2px}
+#counter{min-width:66px;text-align:center;font-variant-numeric:tabular-nums}
+body.noui #bar{display:none}
+
+dialog{width:min(1100px,94vw);max-height:88dvh;background:#070707;color:var(--ink);border:1px solid #444;padding:22px 26px}
+dialog::backdrop{background:#000c;backdrop-filter:blur(6px)}
+dialog header{display:flex;justify-content:space-between;align-items:center;font:11px Mono,monospace;letter-spacing:.14em}
+#indexList{columns:3;column-gap:28px;margin:18px 0 0;padding:0;list-style:none;counter-reset:i}
+#indexList li{break-inside:avoid;counter-increment:i}
+#indexList button{display:flex;gap:12px;width:100%;text-align:left;padding:7px 6px;font:15px Body,Arial,sans-serif;border-bottom:1px solid #1d1d1b}
+#indexList button::before{content:counter(i,decimal-leading-zero);font:10px Mono,monospace;color:var(--mut);padding-top:4px}
+#indexList button:hover::before{color:#000}
+#indexList .cur button{background:#1a1a18}
